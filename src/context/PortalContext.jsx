@@ -25,6 +25,7 @@ import {
   saveUserRoleToFirestore,
   getUserRoleFromFirestore,
   getUsersByRoleFromFirestore,
+  subscribeToUsersByRoleFromFirestore,
   getTemplatesFromFirestore,
   saveTemplateToFirestore,
   deleteTemplateFromFirestore,
@@ -317,6 +318,7 @@ export const PortalProvider = ({ children }) => {
   const [inchargeRoster, setInchargeRoster] = useState({ students: [], supervisors: [], loaded: false });
   const [inchargeRosterLoading, setInchargeRosterLoading] = useState(false);
   const [firebaseAuthUid, setFirebaseAuthUid] = useState(() => auth.currentUser?.uid || null);
+  const [authInitialized, setAuthInitialized] = useState(() => Boolean(auth.currentUser));
 
   // Ref always holds the latest state values for use in callbacks
   const latestStudents = useRef([]);
@@ -425,6 +427,7 @@ export const PortalProvider = ({ children }) => {
   useEffect(() => {
     const unsubscribe = auth.onAuthStateChanged(async (fbUser) => {
       setFirebaseAuthUid(fbUser?.uid || null);
+      setAuthInitialized(true);
       // If a currentUser is already set (login() already handled it), do nothing
       if (
         explicitLoginInProgress.current
@@ -516,106 +519,98 @@ export const PortalProvider = ({ children }) => {
       return undefined;
     }
 
-    if (!firebaseAuthUid) {
-      setInchargeRosterLoading(true);
+    if (!authInitialized || !firebaseAuthUid) {
+      setInchargeRosterLoading(!authInitialized);
       return undefined;
     }
 
     let cancelled = false;
     setInchargeRosterLoading(true);
 
-    const loadInchargeRoster = async () => {
-      try {
-        const [studentsRes, supervisorsRes] = await Promise.all([
-          getUsersByRoleFromFirestore('student', 10000).then(
-            (list) => ({ ok: true, list: Array.isArray(list) ? list : [] }),
-            (err) => {
-              console.warn('Notice while fetching students from database:', err);
-              return { ok: false, list: [] };
-            }
-          ),
-          getUsersByRoleFromFirestore('supervisor', 10000).then(
-            (list) => ({ ok: true, list: Array.isArray(list) ? list : [] }),
-            (err) => {
-              console.warn('Notice while fetching supervisors from database:', err);
-              return { ok: false, list: [] };
-            }
-          ),
-        ]);
-        if (cancelled) return;
+    let latestRemoteStudents = null;
+    let latestRemoteSupervisors = null;
 
-        const matchesCampus = (user) => {
-          const userCampus = (user.campusId || 'isb').toLowerCase();
-          const targetCampus = (inchargeCampus || 'isb').toLowerCase();
-          return userCampus === targetCampus || (userCampus.startsWith('isb') && targetCampus.startsWith('isb'));
-        };
-
-        const remoteSupervisors = supervisorsRes.list.filter(matchesCampus);
-        let mergedSupervisors;
-        if (supervisorsRes.ok) {
-          mergedSupervisors = remoteSupervisors.map((remote) => {
-            const local = latestSupervisors.current.find(
-              (l) => l.firebaseUid === remote.firebaseUid || (l.personalEmail && remote.personalEmail && l.personalEmail.toLowerCase() === remote.personalEmail.toLowerCase())
-            );
-            return {
-              ...(local || {}),
-              ...remote,
-              id: remote.id || local?.id || `sup-${remote.firebaseUid}`,
-              role: 'supervisor',
-            };
-          });
-        } else {
-          const validLocalSupervisors = latestSupervisors.current.filter((s) => s.firebaseUid || s.personalEmail);
-          mergedSupervisors = validLocalSupervisors;
-        }
-
-        const supervisorByUid = new Map(
-          mergedSupervisors.map((supervisor) => [supervisor.firebaseUid, supervisor])
-        );
-        const supervisorIds = new Set(mergedSupervisors.map((supervisor) => supervisor.id));
-
-        const remoteStudents = studentsRes.list.filter(matchesCampus);
-        let mergedStudents;
-        if (studentsRes.ok) {
-          // Database fetch succeeded: only show the actual student users fetched directly from database
-          mergedStudents = remoteStudents.map((remote) => {
-            const assignedSupervisorId = remote.assignedSupervisorUid
-              ? supervisorByUid.get(remote.assignedSupervisorUid)?.id || ''
-              : (remote.assignedSupervisorId || '');
-            return {
-              ...remote,
-              id: remote.id || `std-${remote.firebaseUid}`,
-              role: 'student',
-              notifications: remote.notifications || [],
-              documents: remote.documents || [],
-              assignedSupervisorId: supervisorIds.has(assignedSupervisorId) ? assignedSupervisorId : '',
-            };
-          });
-        } else {
-          mergedStudents = [];
-        }
-
-        const deduplicated = deduplicateStudents(mergedStudents);
-        setStudents(deduplicated);
-        setSupervisors(mergedSupervisors);
-        setInchargeRoster({ students: deduplicated, supervisors: mergedSupervisors, loaded: studentsRes.ok });
-      } catch (err) {
-        console.warn('Notice while loading roster:', err);
-        if (!cancelled) {
-          setInchargeRoster({ students: [], supervisors: latestSupervisors.current, loaded: false });
-        }
-      } finally {
-        if (!cancelled) setInchargeRosterLoading(false);
-      }
+    const matchesCampus = (user) => {
+      const userCampus = (user.campusId || 'isb').toLowerCase();
+      const targetCampus = (inchargeCampus || 'isb').toLowerCase();
+      return userCampus === targetCampus || (userCampus.startsWith('isb') && targetCampus.startsWith('isb'));
     };
 
-    loadInchargeRoster();
+    const syncRosterFromSnapshots = () => {
+      if (cancelled || latestRemoteStudents === null) return;
+
+      const remoteSupervisors = (latestRemoteSupervisors || []).filter(matchesCampus);
+      const mergedSupervisors = latestRemoteSupervisors !== null
+        ? remoteSupervisors.map((remote) => ({
+            ...remote,
+            id: remote.id || `sup-${remote.firebaseUid}`,
+            role: 'supervisor',
+          }))
+        : latestSupervisors.current.filter((s) => s.firebaseUid || s.personalEmail);
+
+      const supervisorByUid = new Map(
+        mergedSupervisors.map((supervisor) => [supervisor.firebaseUid, supervisor])
+      );
+      const supervisorIds = new Set(mergedSupervisors.map((supervisor) => supervisor.id));
+
+      const remoteStudents = latestRemoteStudents.filter(matchesCampus);
+      const mergedStudents = remoteStudents.map((remote) => {
+        const assignedSupervisorId = remote.assignedSupervisorUid
+          ? supervisorByUid.get(remote.assignedSupervisorUid)?.id || ''
+          : (remote.assignedSupervisorId || '');
+        return {
+          ...remote,
+          id: remote.id || `std-${remote.firebaseUid}`,
+          role: 'student',
+          notifications: remote.notifications || [],
+          documents: remote.documents || [],
+          assignedSupervisorId: supervisorIds.has(assignedSupervisorId) ? assignedSupervisorId : '',
+        };
+      });
+
+      const deduplicated = deduplicateStudents(mergedStudents);
+      setStudents(deduplicated);
+      if (latestRemoteSupervisors !== null) {
+        setSupervisors(mergedSupervisors);
+      }
+      setInchargeRoster({ students: deduplicated, supervisors: mergedSupervisors, loaded: true });
+      setInchargeRosterLoading(false);
+    };
+
+    const unsubStudents = subscribeToUsersByRoleFromFirestore(
+      'student',
+      (list) => {
+        latestRemoteStudents = Array.isArray(list) ? list : [];
+        syncRosterFromSnapshots();
+      },
+      () => {
+        if (!cancelled) {
+          setInchargeRoster({ students: [], supervisors: latestSupervisors.current, loaded: false });
+          setInchargeRosterLoading(false);
+        }
+      }
+    );
+
+    const unsubSupervisors = subscribeToUsersByRoleFromFirestore(
+      'supervisor',
+      (list) => {
+        latestRemoteSupervisors = Array.isArray(list) ? list : [];
+        syncRosterFromSnapshots();
+      },
+      () => {
+        if (latestRemoteSupervisors === null) latestRemoteSupervisors = [];
+        syncRosterFromSnapshots();
+      }
+    );
+
     return () => {
       cancelled = true;
+      unsubStudents();
+      unsubSupervisors();
     };
     // Local arrays are read through refs so local changes do not repeatedly query Firebase.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUser?.role, inchargeCampus, firebaseAuthUid]);
+  }, [currentUser?.role, inchargeCampus, firebaseAuthUid, authInitialized]);
 
   useEffect(() => {
     if (!currentUser) return undefined;
@@ -663,13 +658,15 @@ export const PortalProvider = ({ children }) => {
   }, [currentUser, students, inchargeRoster.students, inchargeRoster.loaded, selectedCampus]);
 
   const campusSupervisors = useMemo(() => {
-    const activeCampus = (viewCampus || 'isb').toLowerCase();
-    const pool = supervisors.length > 0 ? supervisors : (inchargeRoster.supervisors || []);
+    const activeCampus = (currentUser?.campusId || viewCampus || 'isb').toLowerCase();
+    const pool = (currentUser && currentUser.role !== 'student' && inchargeRoster.loaded)
+      ? (inchargeRoster.supervisors || [])
+      : (supervisors.length > 0 ? supervisors : (inchargeRoster.supervisors || []));
     return pool.filter((s) => {
       const sCampus = (s.campusId || 'isb').toLowerCase();
       return sCampus === activeCampus || (sCampus.startsWith('isb') && activeCampus.startsWith('isb')) || !s.campusId;
     });
-  }, [supervisors, inchargeRoster.supervisors, viewCampus]);
+  }, [currentUser, supervisors, inchargeRoster.supervisors, inchargeRoster.loaded, viewCampus]);
 
   const campusTemplates = useMemo(
     () => templates,
@@ -778,6 +775,11 @@ export const PortalProvider = ({ children }) => {
     } catch (err) {
       console.warn('Firebase logout warning:', err);
     }
+    explicitlyHandledAuthUid.current = null;
+    setInchargeRoster({ students: [], supervisors: [], loaded: false });
+    setSubmissionFilter('all');
+    setSearchQuery('');
+    setSelectedSupervisorFilter('all');
     setCurrentUser(null);
     showToast('Logged out successfully.');
   };
@@ -904,6 +906,9 @@ export const PortalProvider = ({ children }) => {
     } else {
       setHodUsers((prev) => [updatedUser, ...prev.filter((user) => user.firebaseUid !== fbUser.uid && (user.personalEmail || '').toLowerCase() !== cleanEmail)]);
     }
+    setSubmissionFilter('all');
+    setSearchQuery('');
+    setSelectedSupervisorFilter('all');
     setSelectedCampus(registeredCampusId);
     setCurrentUser(updatedUser);
 

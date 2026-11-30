@@ -21,6 +21,7 @@ import {
   query,
   where,
   getDocs,
+  onSnapshot,
 } from "firebase/firestore";
 import {
   getStorage,
@@ -354,6 +355,27 @@ export const getUsersByRoleFromFirestore = async (role, timeoutMs = 8000) => {
     ...userDoc.data(),
     firebaseUid: userDoc.id,
   }));
+};
+
+export const subscribeToUsersByRoleFromFirestore = (role, onData, onError) => {
+  const usersQuery = query(
+    collection(db, "users"),
+    where("role", "==", role)
+  );
+  return onSnapshot(
+    usersQuery,
+    (snapshot) => {
+      const list = snapshot.docs.map((userDoc) => ({
+        ...userDoc.data(),
+        firebaseUid: userDoc.id,
+      }));
+      onData(list);
+    },
+    (err) => {
+      console.warn(`Firestore onSnapshot (${role}) notice:`, err?.message || err);
+      if (onError) onError(err);
+    }
+  );
 };
 
 export const getTemplatesFromFirestore = async (campusId, timeoutMs = 1000) => {
