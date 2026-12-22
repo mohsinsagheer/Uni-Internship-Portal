@@ -4,16 +4,23 @@ React and Vite client with Firebase Authentication, Firestore, Storage and a cal
 
 ## Local development
 
-Use Node 22, Java 21 and the Firebase CLI. Install both dependency trees.
+Use Node 22 and Java 21. From a fresh checkout run these commands.
 
 ```sh
 npm ci
 npm ci --prefix functions
-cp .env.example .env.local
-npx --yes firebase-tools@14.27.0 emulators:start --project demo-portal
+npm run dev
 ```
 
-In another terminal run `npm run dev`. The development server uses local emulators when `VITE_EMULATORS=true`. Use the verification URL printed by the Auth emulator. Without that flag the app connects to the Firebase project in `src/firebase.js` or the complete web app configuration provided by `VITE_FIREBASE_CONFIG`. Production builds always use the configured Firebase project. Never put service account credentials in Vite variables.
+Open [localhost:5173](http://localhost:5173/). The dev command starts the Firebase demo emulators with a pinned CLI or reuses an existing demo suite. The first launch downloads the CLI and emulator binaries. Vite reports a busy port instead of silently starting a second portal. No local environment file is needed.
+
+Use `npm run dev:live` only when intentionally connecting to the configured Firebase project. Production builds also use that project. Set `VITE_FIREBASE_CONFIG` to a complete Firebase web config to override the default. Never put service account credentials in Vite variables.
+
+## Staff signup in the browser
+
+Open the URL Vite prints and select **Create Account**. Choose **Supervisor**, **Incharge** or **HOD**, select a campus, and enter a test name, employee ID, unique email and password. The sign-in form keeps the selected role and campus. Staff test accounts can sign in immediately without an email. Student signup still uses the verification link printed by the Auth emulator.
+
+Test accounts and records are isolated from the configured Firebase project and disappear when the emulators stop. Use fake credentials. The normal hosted site keeps student-only signup. The staff endpoint requires the demo project plus local Auth, Firestore and Functions emulators. It cannot promote an existing profile.
 
 ## Checks
 

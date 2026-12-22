@@ -1,14 +1,15 @@
-import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react';
+import { campusStudentsOnly } from '../utils/roster';
+import React, { useContext, useState, useEffect, useMemo, useRef } from 'react';
 import { CAMPUSES, NOTICES } from '../data/initialData';
 import { optimizeImage } from '../utils/image';
 import { signatures, statusFor } from '../../functions/workflow';
 import {
-  auth, firebaseSignup, firebaseLogin, firebaseLogout, firebaseResetPassword, firebaseResendVerification,
+  auth, testStaffSignup, firebaseSignup, firebaseLogin, firebaseLogout, firebaseResetPassword, firebaseResendVerification,
   formatFirebaseError, saveProfile, getUserRoleFromFirestore, subscribeRoster, subscribeTemplates,
   subscribeProfile, saveTemplateToFirestore, deleteTemplateFromFirestore, portalAction, uploadAsset,
 } from '../firebase';
 
-const PortalContext = createContext();
+import { PortalContext } from './portal';
 
 export const isOfficialUniversityEmail = (email) => {
   if (!email || typeof email !== 'string') return false;
@@ -265,28 +266,22 @@ export const PortalProvider = ({ children }) => {
     let latestRemoteStudents = null;
     let latestRemoteSupervisors = null;
 
-    const matchesCampus = (user) => {
-      return user.campusId === inchargeCampus;
-    };
+    const isCampusSupervisor = user => user.role === 'supervisor' && user.campusId === inchargeCampus;
 
     const syncRosterFromSnapshots = () => {
-      if (cancelled || latestRemoteStudents === null) return;
+      if (cancelled || latestRemoteStudents === null || latestRemoteSupervisors === null) return;
 
-      const remoteSupervisors = (latestRemoteSupervisors || []).filter(matchesCampus);
-      const mergedSupervisors = latestRemoteSupervisors !== null
-        ? remoteSupervisors.map((remote) => ({
-            ...remote,
-            id: remote.id || `sup-${remote.firebaseUid}`,
-            role: 'supervisor',
-          }))
-        : [];
+      const mergedSupervisors = latestRemoteSupervisors.filter(isCampusSupervisor).map(remote => ({
+        ...remote,
+        id: remote.id || `sup-${remote.firebaseUid}`,
+      }));
 
       const supervisorByUid = new Map(
         mergedSupervisors.map((supervisor) => [supervisor.firebaseUid, supervisor])
       );
       const supervisorIds = new Set(mergedSupervisors.map((supervisor) => supervisor.id));
 
-      const remoteStudents = latestRemoteStudents.filter(matchesCampus);
+      const remoteStudents = campusStudentsOnly(latestRemoteStudents, inchargeCampus, [currentUser, ...mergedSupervisors]);
       const mergedStudents = remoteStudents.map((remote) => {
         const assignedSupervisorId = remote.assignedSupervisorUid
           ? supervisorByUid.get(remote.assignedSupervisorUid)?.id || ''
@@ -294,18 +289,14 @@ export const PortalProvider = ({ children }) => {
         return {
           ...remote,
           id: remote.id || `std-${remote.firebaseUid}`,
-          role: 'student',
           notifications: remote.notifications || [],
           documents: remote.documents || [],
           assignedSupervisorId: supervisorIds.has(assignedSupervisorId) ? assignedSupervisorId : '',
         };
       });
 
-      const deduplicated = mergedStudents;
-      if (latestRemoteSupervisors !== null) {
-        setSupervisors(mergedSupervisors);
-      }
-      setInchargeRoster({ students: deduplicated, supervisors: mergedSupervisors, loaded: true });
+      setSupervisors(mergedSupervisors);
+      setInchargeRoster({ students: mergedStudents, supervisors: mergedSupervisors, loaded: true });
       setInchargeRosterLoading(false);
     };
 
@@ -331,8 +322,11 @@ export const PortalProvider = ({ children }) => {
         syncRosterFromSnapshots();
       },
       () => {
-        if (latestRemoteSupervisors === null) latestRemoteSupervisors = [];
-        syncRosterFromSnapshots();
+        if (cancelled) return;
+        latestRemoteSupervisors = null;
+        setInchargeRoster({ students: [], supervisors: [], loaded: false });
+        setInchargeRosterLoading(false);
+        showToast('Cannot verify the student roster. Reload the page to retry.', 'error');
       }
     );
 
@@ -343,7 +337,7 @@ export const PortalProvider = ({ children }) => {
     };
     // Local arrays are read through refs so local changes do not repeatedly query Firebase.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUser?.role, inchargeCampus, firebaseAuthUid, authInitialized]);
+  }, [currentUser?.role, currentUser?.personalEmail, inchargeCampus, firebaseAuthUid, authInitialized]);
 
   useEffect(() => {
     setTemplatesReady(false);
@@ -362,7 +356,7 @@ export const PortalProvider = ({ children }) => {
   const campusStudents = useMemo(() => {
     if (!currentUser) return [];
     const roster = currentUser.role === 'student' ? [currentUser] : inchargeRoster.students;
-    return roster.filter(s => s.campusId === viewCampus).map(student => ({
+    return campusStudentsOnly(roster, viewCampus).map(student => ({
       ...student,
       status: statusFor(student.documents, templatesReady ? templates : null, viewCampus),
     }));
@@ -531,9 +525,9 @@ export const PortalProvider = ({ children }) => {
       return { success: false, error: 'Please use a personal email address, not your university email.' };
     }
 
-    if (!isStudent) return { success: false, error: 'Staff accounts require university approval.' };
+    if (!isStudent && !testStaffSignup) return { success: false, error: 'Staff accounts require university approval.' };
     const cleanRegNo = rawInput.toUpperCase();
-    const officialEmail = campusId === 'isb' ? cleanRegNo + '@ISBSTUDENT.COMSATS.EDU.PK' : null;
+    const officialEmail = isStudent && campusId === 'isb' ? cleanRegNo + '@ISBSTUDENT.COMSATS.EDU.PK' : null;
     const newRecord = {
       regNo: cleanRegNo,
       personalEmail,
@@ -562,6 +556,7 @@ export const PortalProvider = ({ children }) => {
       return { success: false, error: formatFirebaseError(fbErr) };
     }
 
+    if (!isStudent) return { success: true, email: personalEmail };
     showToast(`Verification link sent to ${personalEmail}. Please verify your email before signing in.`, 'info');
     return {
       success: true,
@@ -602,10 +597,16 @@ export const PortalProvider = ({ children }) => {
       return { success: false, error: 'Please use the personal email address associated with your account.' };
     }
     try {
-      await firebaseResetPassword(cleanEmail);
-      return { success: true, email: cleanEmail };
+      const { emulated } = await firebaseResetPassword(cleanEmail);
+      return { success: true, email: cleanEmail, emulated };
     } catch (error) {
-      return { success: false, error: formatFirebaseError(error) };
+      const errors = {
+        'auth/too-many-requests': 'Too many requests. Wait a while before requesting another reset link.',
+        'auth/network-request-failed': 'Could not reach the email service. Check your connection and retry.',
+        'auth/quota-exceeded': 'The email service has reached its sending limit. Contact the portal administrator.',
+        'auth/invalid-email': 'Enter a valid signup email address.',
+      };
+      return { success: false, error: errors[error.code] || 'Unable to request a password reset. Try again later or contact your department.' };
     }
   };
 
@@ -810,6 +811,7 @@ export const PortalProvider = ({ children }) => {
     <PortalContext.Provider
       value={{
         selectedCampus,
+        testStaffSignup,
         setSelectedCampus,
         campuses: CAMPUSES,
         currentUser,

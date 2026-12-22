@@ -4,12 +4,14 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/dev.mjs",
     "build": "vite build",
     "lint": "oxlint --deny-warnings -D no-undef src functions/*.js tests",
     "preview": "vite preview",
     "test": "node --test tests/workflow.test.js",
-    "test:rules": "node --test tests/rules.test.js"
+    "test:rules": "node --test tests/rules.test.js",
+    "dev:test": "npm run dev",
+    "dev:live": "vite --mode live"
   },
   "dependencies": {
     "canvas-confetti": "^1.9.4",

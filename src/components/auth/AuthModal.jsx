@@ -1,3 +1,4 @@
+import PasswordResetForm from './PasswordResetForm';
 import React, { useState, useEffect } from 'react';
 import {
   X,
@@ -30,16 +31,15 @@ export default function AuthModal({ isOpen, onClose }) {
     currentUser,
     login,
     signup,
-    requestPasswordReset,
-
     resendEmailVerification,
     deleteAccount,
     campuses,
     selectedCampus,
+    testStaffSignup,
     setSelectedCampus,
   } = usePortal();
 
-  const [activeTab, setActiveTab] = useState('login'); // 'login', 'signup', 'forgot', 'reset', 'verify', 'account'
+  const [activeTab, setActiveTab] = useState('login'); // 'login', 'signup', 'forgot', 'verify', 'account'
   const [role, setRole] = useState('student'); // 'student', 'supervisor', 'incharge', 'hod'
   const [regNo, setRegNo] = useState('');
   const [personalEmail, setPersonalEmail] = useState('');
@@ -63,9 +63,6 @@ export default function AuthModal({ isOpen, onClose }) {
   const [company, setCompany] = useState('');
   const [semester, setSemester] = useState('7th Semester');
 
-  // Forgot password fields
-  const [forgotEmail, setForgotEmail] = useState('');
-  const [forgotData, setForgotData] = useState(null); // { resetLink, email, user }
   // Countdown timer for resend verification cooldown
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -122,7 +119,7 @@ export default function AuthModal({ isOpen, onClose }) {
       setPersonalEmail(verificationEmail);
     }
     setIsSubmitting(false);
-    if (nextTab === 'signup') setRole('student');
+    if (nextTab === 'signup' && !testStaffSignup) setRole('student');
     setActiveTab(nextTab);
   };
 
@@ -240,11 +237,12 @@ export default function AuthModal({ isOpen, onClose }) {
       } else if (result.success) {
         setName('');
         setRegNo('');
-        setPersonalEmail('');
+        setPersonalEmail(result.email);
         setSignupPassword('');
         setConfirmPassword('');
         setCompany('');
-        onClose();
+        switchTab('login');
+        setInfoMessage('Test account created. Sign in with your new password.');
       } else {
         setError(result.error || 'Registration failed. Please check your details.');
       }
@@ -300,25 +298,6 @@ export default function AuthModal({ isOpen, onClose }) {
       }
     } finally {
       setIsSubmitting(false);
-    }
-  };
-
-  const handleRequestResetSubmit = async (e) => {
-    e.preventDefault();
-    setError('');
-    setInfoMessage('');
-
-    if (!forgotEmail.trim()) {
-      setError('Please enter your personal email address.');
-      return;
-    }
-
-    const result = await requestPasswordReset(forgotEmail);
-    if (result.success) {
-      setForgotData(result);
-      setInfoMessage(`Firebase password reset email sent to ${result.email}!`);
-    } else {
-      setError(result.error || 'Account not found for this email address.');
     }
   };
 
@@ -462,9 +441,13 @@ export default function AuthModal({ isOpen, onClose }) {
               <p className="block text-[10px] sm:text-[11px] font-bold text-slate-700 uppercase tracking-[0.16em] mb-2" id="role-group-label">
                 Select Your Official Designation
               </p>
-              {activeTab === 'signup' && <p className="text-xs mb-2 text-slate-600">Students can register here. Contact your department for a staff account.</p>}
+              {testStaffSignup ? (
+                <p className="mb-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-900">
+                  Local testing only. Staff accounts can sign in immediately. Use test credentials.
+                </p>
+              ) : activeTab === 'signup' && <p className="text-xs mb-2 text-slate-600">Students can register here. Contact your department for a staff account.</p>}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2" role="group" aria-labelledby="role-group-label">
-                {rolesList.filter(r => activeTab === 'login' || r.id === 'student').map((r) => {
+                {rolesList.filter(r => activeTab === 'login' || testStaffSignup || r.id === 'student').map((r) => {
                   const IconComponent = r.icon;
                   const isSelected = role === r.id;
                   return (
@@ -591,7 +574,7 @@ export default function AuthModal({ isOpen, onClose }) {
             <form onSubmit={handleSignupSubmit} className="space-y-4 pt-1 animate-fade-in">
               <div className="mb-1">
                 <p className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.18em] text-[#002147]">
-                  {role === 'student' ? 'Student Registration' : 'Account Registration'}
+                  {role === 'student' ? 'Student Registration' : rolesList.find(item => item.id === role)?.label + ' Registration'}
                 </p>
               </div>
 
@@ -783,73 +766,13 @@ export default function AuthModal({ isOpen, onClose }) {
                 </div>
               </div>
 
-              {!forgotData ? (
-                <form onSubmit={handleRequestResetSubmit} className="space-y-4">
-                  <div>
-                    <label className="block text-[11px] sm:text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                      Personal Email:
-                    </label>
-                    <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="email"
-                        value={forgotEmail}
-                        onChange={(e) => setForgotEmail(e.target.value)}
-                        placeholder="Your personal email"
-                        autoComplete="email"
-                        required
-                        className="w-full pl-10 pr-3 py-2.5 text-xs sm:text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#002147] text-slate-800 shadow-sm font-medium"
-                      />
-                    </div>
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="w-full py-3 bg-gradient-to-r from-[#002147] via-[#0a3264] to-[#002147] hover:from-[#001738] hover:to-[#06244a] text-white font-black text-xs sm:text-sm rounded-xl transition-all shadow-lg hover:shadow-xl flex items-center justify-center gap-2 border border-[#c29b38]/40 active:scale-[0.99]"
-                  >
-                    <Send className="w-4 h-4 text-[#facc15]" />
-                    <span>Send Password Reset Email</span>
-                  </button>
-                </form>
-              ) : (
-                <div className="space-y-4">
-                  <div className="p-4 bg-sky-50/90 border border-sky-300 rounded-2xl space-y-2">
-                    <div className="flex items-center gap-2 text-[#002147] font-bold text-xs sm:text-sm">
-                      <CheckCircle2 className="w-4.5 h-4.5 text-emerald-600" />
-                      <span>Firebase Reset Email Sent</span>
-                    </div>
-                    <p className="text-xs text-slate-700 leading-relaxed">
-                      An official password reset email has been dispatched to <strong className="text-[#002147]">{forgotData.email}</strong> via Firebase Auth.
-                    </p>
-                    <p className="text-[11px] text-slate-500 italic">
-                      Please check your inbox (including Spam/Junk folder) and click the link inside to set your new password.
-                    </p>
-                  </div>
-
-                  <div className="flex flex-col gap-2">
-                    <button
-                      type="button"
-                      onClick={handleRequestResetSubmit}
-                      className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl border border-slate-300 transition-colors flex items-center justify-center gap-2"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>Resend Reset Email</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => switchTab('login')}
-                      className="w-full py-2.5 bg-[#002147] hover:bg-[#001738] text-white font-bold text-xs rounded-xl transition-colors shadow flex items-center justify-center gap-2"
-                    >
-                      <span>Return to Sign In</span>
-                    </button>
-                  </div>
-                </div>
-              )}
+              <PasswordResetForm initialEmail={personalEmail} onBack={email => {
+                setPersonalEmail(email);
+                switchTab('login');
+              }} />
             </div>
           )}
 
-          {/* ═════════ TAB 4: SET NEW PASSWORD ═════════ */}
           {/* ═════════ TAB 5: EMAIL VERIFICATION REQUIRED ═════════ */}
           {activeTab === 'verify' && (
             <div className="space-y-4 pt-1 animate-fade-in">

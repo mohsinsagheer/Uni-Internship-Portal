@@ -66,7 +66,7 @@ export default memo(function Header({ onOpenAuth }) {
                 alt="COMSATS University Islamabad official seal"
                 width="96"
                 height="96"
-                fetchpriority="high"
+                fetchPriority="high"
                 decoding="sync"
                 className="w-full h-full object-contain rounded-full"
               />

@@ -1,3 +1,4 @@
+import { campusStudentsOnly } from '../../utils/roster';
 import React, { useState, useRef, useEffect } from 'react';
 import {
   Users,
@@ -496,12 +497,12 @@ export default function InchargeDashboard({ activeTab = 'dashboard', setActiveTa
   // TAB: ALLOCATION (master roster + supervisor assignment)
   // ═══════════════════════════════════════════════════════════════
   if (activeTab === 'allocation' || activeTab === 'all_students') {
-    const allocationStudents = filteredStudents;
+    const allocationStudents = campusStudentsOnly(filteredStudents, currentUser.campusId);
     return (
       <div className="space-y-6 fade-in">
         <SectionBanner icon={<UserPlus className="w-7 h-7 text-white" />}
           label="Incharge Management"
-          title="Master Roster &amp; Supervisor Allocation"
+          title="Student Roster &amp; Supervisor Allocation"
           desc="Assign or reassign faculty mentors and endorse verified candidate submissions" />
         <StudentFilterBar showSupervisorSelect={true} />
 
@@ -514,7 +515,7 @@ export default function InchargeDashboard({ activeTab = 'dashboard', setActiveTa
                 <UserPlus className="w-4 h-4 text-[#001530]" />
               </div>
               <div>
-                <h3 className="font-bold text-sm text-white">Student–Faculty Allocation Table</h3>
+                <h3 className="font-bold text-sm text-white">Registered Students</h3>
                 <p className="text-[11px] text-slate-300">Assign or reassign supervisors and affix incharge endorsement stamps</p>
               </div>
             </div>
@@ -543,7 +544,7 @@ export default function InchargeDashboard({ activeTab = 'dashboard', setActiveTa
                     const canSign = primaryDoc && primaryDoc.studentSigned && !primaryDoc.returned && primaryDoc.supervisorSigned && !primaryDoc.inchargeSigned;
                     const status = getStatusConfig(student);
                     return (
-                      <tr key={student.id} className="hover:bg-amber-50/30 transition-colors">
+                      <tr key={student.firebaseUid || student.id} className="hover:bg-amber-50/30 transition-colors">
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-3">
                             <img src={student.avatar} alt={student.name} className="w-9 h-9 rounded-xl object-cover border border-slate-200 shrink-0" />

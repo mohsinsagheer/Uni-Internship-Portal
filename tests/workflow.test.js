@@ -41,3 +41,44 @@ test('deep links are scoped to the active role', () => {
   assert.equal(tabFor('student','/hod/department_students'), 'dashboard')
   assert.equal(tabFor('student','/student/department_students'), 'dashboard')
 })
+
+import { campusStudentsOnly } from '../src/utils/roster.js'
+test('allocation excludes staff, unknown roles and other campuses', () => {
+  const people = ['supervisor','student','hod','incharge',undefined].map(role => ({ role, campusId: 'isb' }))
+  people.push({role:'student',campusId:'lhr'}, {role:'student'}, null)
+  assert.deepEqual(campusStudentsOnly(people,'isb'), [people[1]])
+  assert.deepEqual(campusStudentsOnly(people,undefined), [])
+})
+
+test('a stale student profile cannot shadow a staff login in allocation', () => {
+  const staff = [{role:'supervisor',firebaseUid:'mentor',personalEmail:'staff@example.org'}]
+  const base = {role:'student',campusId:'isb'}
+  const student = {...base, firebaseUid:'active',personalEmail:'student@example.org'}
+  const records = [student, {...base, firebaseUid:'old',personalEmail:' Staff@example.org '},
+    {...base,uid:'mentor'}, {...base, disabled:true}, {...base,archived:true}]
+  assert.deepEqual(campusStudentsOnly(records,'isb',staff),[student])
+})
+
+import { testStaffEnabled, staffProfile } from '../functions/test-staff.js'
+test('test staff registration requires the local demo project and all three emulators', () => {
+  const env = { FUNCTIONS_EMULATOR: 'true', FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099', FIRESTORE_EMULATOR_HOST: 'localhost:8080' }
+  assert.equal(testStaffEnabled(env, 'demo-portal'), true)
+  assert.equal(testStaffEnabled(env, 'live-project'), false)
+  for (const key of Object.keys(env)) {
+    assert.equal(testStaffEnabled({...env,[key]:undefined}, 'demo-portal'), false)
+  }
+})
+test('only supported test staff roles use the authenticated identity', () => {
+  const data = { name: 'Test User', regNo:'emp-01', campusId:'isb', uid:'other', personalEmail:'other@example.org' }
+  for (const role of ['supervisor','incharge','hod']) {
+    const profile = staffProfile('test', 'test@example.org', {...data,role})
+    assert.equal(profile.uid, 'test')
+    assert.equal(profile.personalEmail, 'test@example.org')
+    assert.equal(profile.role, role)
+    assert.equal(profile.regNo, 'EMP-01')
+    assert.equal(profile.semester, undefined)
+  }
+  for (const role of ['admin','student',undefined]) {
+    assert.equal(staffProfile('test', 'test@example.org', {...data,role}), null)
+  }
+})

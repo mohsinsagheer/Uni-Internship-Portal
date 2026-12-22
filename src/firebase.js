@@ -47,9 +47,14 @@ const firebaseConfig = {
 };
 
 // Initialize Firebase
-const local = import.meta.env.DEV && import.meta.env.VITE_EMULATORS === 'true';
+const local = import.meta.env.DEV && import.meta.env.MODE !== 'live' &&
+  (import.meta.env.MODE === 'test' || import.meta.env.VITE_EMULATORS !== 'false');
+export const testStaffSignup = local;
 const config = import.meta.env.VITE_FIREBASE_CONFIG ? JSON.parse(import.meta.env.VITE_FIREBASE_CONFIG) : firebaseConfig;
-const app = initializeApp(local ? { ...config, projectId: 'demo-portal', storageBucket: 'demo-portal.appspot.com' } : config);
+// Use a separate client identity so a cached real login never enters the demo.
+const app = local
+  ? initializeApp({ apiKey: 'demo-portal', projectId: 'demo-portal', storageBucket: 'demo-portal.appspot.com' }, 'demo-portal')
+  : initializeApp(config);
 
 // Initialize Firebase Auth & Firestore
 export const auth = getAuth(app);
@@ -76,15 +81,23 @@ if (!local && typeof window !== "undefined") {
 
 // Authentication & Verification helper functions
 export const firebaseSignup = async (email, password, displayName, profile) => {
+  const staff = profile.role !== 'student';
+  if (staff && !testStaffSignup) throw new Error('Staff registration requires test mode.');
   const credential = await createUserWithEmailAndPassword(auth, email, password);
   const { user } = credential;
   try {
     try {
       await updateProfile(user, { displayName });
+      if (staff) {
+        await portalAction('registerTestStaff', user.uid, {
+          name: profile.name, regNo: profile.regNo, role: profile.role, campusId: profile.campusId,
+        });
+        return credential;
+      }
       await setDoc(doc(db, 'users', user.uid), { ...profile, uid: user.uid });
     } catch (error) {
       // Only roll back an account created by this call and definitively rejected.
-      if (error.code === 'permission-denied') await deleteUser(user);
+      if (staff || error.code === 'permission-denied') await deleteUser(user);
       throw error;
     }
     await sendEmailVerification(user);
@@ -129,7 +142,8 @@ export const firebaseLogout = async () => {
 };
 
 export const firebaseResetPassword = async (email) => {
-  return await sendPasswordResetEmail(auth, email);
+  await sendPasswordResetEmail(auth, email);
+  return { emulated: local };
 };
 
 const invoke = httpsCallable(functions, 'portalAction');

@@ -1,3 +1,4 @@
+import { testStaffEnabled, staffProfile } from './test-staff.js'
 import { initializeApp } from 'firebase-admin/app'
 import { getFirestore, FieldValue } from 'firebase-admin/firestore'
 import { getStorage, getDownloadURL } from 'firebase-admin/storage'
@@ -41,6 +42,22 @@ async function asset(uid, kind, key) {
 }
 
 export const portalAction = onCall(async ({ auth, data }) => {
+  if (data?.action === 'registerTestStaff') {
+    requireAccess(auth && testStaffEnabled(process.env, process.env.GCLOUD_PROJECT))
+    const profile = staffProfile(auth.uid, auth.token.email, data)
+    valid(profile, 'Enter a valid staff role, campus, name and employee ID.')
+    const ref = users.doc(auth.uid)
+    // Create only. An existing student or staff profile cannot change roles here.
+    await ref.create(profile)
+    try {
+      await getAuth().setCustomUserClaims(auth.uid, { role: profile.role })
+      await getAuth().updateUser(auth.uid, { emailVerified: true })
+    } catch (error) {
+      await ref.delete()
+      throw error
+    }
+    return { role: profile.role }
+  }
   requireAccess(auth?.token.email_verified)
   const uid = auth.uid
   const { action, studentUid, docId } = data
