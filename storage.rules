@@ -1,17 +1,35 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    match /users/{userId}/{allPaths=**} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null && (request.auth.uid == userId || request.resource.size < 10 * 1024 * 1024);
+    function me() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
     }
-    match /campuses/{campusId}/templates/{allPaths=**} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null;
+    function active() {
+      return request.auth != null && request.auth.token.email_verified &&
+        (me().role == 'student' || request.auth.token.role == me().role);
     }
-    match /{allPaths=**} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null;
+    function image() {
+      return request.resource.contentType.matches('image/(png|jpeg|webp)');
+    }
+    function document() {
+      return image() || request.resource.contentType in [
+        'application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      ];
+    }
+    function bounded() {
+      return request.resource.size > 0 && request.resource.size <= 10 * 1024 * 1024;
+    }
+    match /assets/{uid}/{kind}/{key} {
+      allow get: if active() && uid == request.auth.uid;
+      allow create: if resource == null && active() && uid == request.auth.uid && bounded() && (
+        (kind in ['avatar','signature'] && image() && request.resource.size <= 2 * 1024 * 1024) ||
+        (kind == 'document' && me().role == 'student' && document())
+      );
+    }
+    match /campuses/{campusId}/templates/{templateId}/file {
+      allow get: if active() && campusId == me().campusId;
+      allow create: if resource == null && active() && campusId == me().campusId && me().role == 'incharge' && bounded() && document();
+      allow delete: if active() && campusId == me().campusId && me().role == 'incharge';
     }
   }
 }

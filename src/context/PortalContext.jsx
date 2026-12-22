@@ -1,37 +1,11 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react';
-import { CAMPUSES, NOTICES, INITIAL_SUPERVISORS, INITIAL_INCHARGES, INITIAL_HODS } from '../data/initialData';
-import { hashPassword, ensureHashedPassword } from '../utils/crypto';
+import { CAMPUSES, NOTICES } from '../data/initialData';
+import { optimizeImage } from '../utils/image';
+import { signatures, statusFor } from '../../functions/workflow';
 import {
-  persistStudents,
-  persistUsers,
-  hydrateStudents,
-  hydrateUsers,
-  deleteDocumentBlobs,
-  persistTemplates,
-  hydrateTemplates,
-  deleteTemplateBlobs,
-  optimizeImage,
-  blobGet,
-} from '../utils/blobStore';
-import {
-  auth,
-  firebaseSignup,
-  firebaseLogin,
-  firebaseLogout,
-  firebaseResetPassword,
-  firebaseSendEmailVerification,
-  firebaseResendVerification,
-  formatFirebaseError,
-  saveUserRoleToFirestore,
-  getUserRoleFromFirestore,
-  getUsersByRoleFromFirestore,
-  subscribeToUsersByRoleFromFirestore,
-  getTemplatesFromFirestore,
-  saveTemplateToFirestore,
-  deleteTemplateFromFirestore,
-  deleteUserFromFirestore,
-  findUserInFirestoreByEmail,
-  firebaseDeleteCurrentUser,
+  auth, firebaseSignup, firebaseLogin, firebaseLogout, firebaseResetPassword, firebaseResendVerification,
+  formatFirebaseError, saveProfile, getUserRoleFromFirestore, subscribeRoster, subscribeTemplates,
+  subscribeProfile, saveTemplateToFirestore, deleteTemplateFromFirestore, portalAction, uploadAsset,
 } from '../firebase';
 
 const PortalContext = createContext();
@@ -92,6 +66,7 @@ export const formatOfficialEmailForDisplay = (user) => {
       return rawEmail;
     }
     const regNo = (user.regNo || (rawEmail.includes('@') ? rawEmail.split('@')[0] : '')).trim().toUpperCase();
+    if (user.campusId && user.campusId !== 'isb') return rawEmail || 'NULL';
     return regNo ? `${regNo}@ISBSTUDENT.COMSATS.EDU.PK` : (rawEmail || 'NULL');
   }
 
@@ -99,11 +74,6 @@ export const formatOfficialEmailForDisplay = (user) => {
     return rawEmail;
   }
   return buildEmployeeOfficialEmail(user.name, user.regNo);
-};
-
-const findPersonalEmailAccount = (users, email) => {
-  const cleanEmail = email.trim().toLowerCase();
-  return users.find((user) => (user.personalEmail || '').trim().toLowerCase() === cleanEmail);
 };
 
 const PROFILE_FIELDS = [
@@ -147,119 +117,19 @@ const getAccountFields = (data) => Object.fromEntries(
     .map((field) => [field, data[field]])
 );
 
-export const isUserMatch = (user, identifier) => {
-  if (!user || !identifier) return false;
-  const clean = identifier.trim().toLowerCase();
-  const rawId = (user.regNo || '').trim().toLowerCase();
-  const userEmail = (user.email || '').trim().toLowerCase();
-  const personalEmail = (user.personalEmail || '').trim().toLowerCase();
-
-  if (personalEmail && personalEmail === clean) return true;
-  if (userEmail && userEmail === clean) return true;
-  if (rawId && rawId === clean) return true;
-
-  const cleanAlpha = clean.replace(/[^a-z0-9]/g, '');
-  const rawIdAlpha = rawId.replace(/[^a-z0-9]/g, '');
-  if (rawIdAlpha && cleanAlpha && rawIdAlpha === cleanAlpha) return true;
-
-  if (clean.includes('@')) {
-    const inputPrefix = clean.split('@')[0];
-    const inputPrefixAlpha = inputPrefix.replace(/[^a-z0-9]/g, '');
-
-    if (rawId && (inputPrefix === rawId || inputPrefixAlpha === rawIdAlpha)) return true;
-
-    if (userEmail && userEmail.includes('@')) {
-      const userPrefix = userEmail.split('@')[0];
-      const userPrefixAlpha = userPrefix.replace(/[^a-z0-9]/g, '');
-      if (inputPrefix === userPrefix || inputPrefixAlpha === userPrefixAlpha) return true;
-    }
-  }
-
-  if (userEmail && userEmail.includes('@')) {
-    const userPrefix = userEmail.split('@')[0];
-    if (userPrefix === clean || userPrefix.replace(/[^a-z0-9]/g, '') === cleanAlpha) return true;
-  }
-
-  if (rawId) {
-    const candidates = [
-      `${rawId}@isbstudent.comsats.edu.pk`,
-      `${rawId}@isbstudents.comsats.edu.pk`,
-      `${rawId}@isbfaculty.comsats.edu.pk`,
-      `${rawId}@isb.comsats.edu.pk`,
-      `${rawId}@comsats.edu.pk`,
-    ];
-    if (candidates.includes(clean)) return true;
-  }
-
-  if (userEmail && userEmail.includes('@')) {
-    const userPrefix = userEmail.split('@')[0];
-    const candidates = [
-      `${userPrefix}@isbstudent.comsats.edu.pk`,
-      `${userPrefix}@isbstudents.comsats.edu.pk`,
-      `${userPrefix}@isbfaculty.comsats.edu.pk`,
-      `${userPrefix}@isb.comsats.edu.pk`,
-      `${userPrefix}@comsats.edu.pk`,
-    ];
-    if (candidates.includes(clean)) return true;
-  }
-
-  return false;
-};
-
-const STORAGE_KEYS = {
-  CURRENT_USER: 'cui_portal_user',
-  STUDENTS: 'cui_portal_students',
-  SUPERVISORS: 'cui_portal_supervisors',
-  INCHARGE: 'cui_portal_incharge',
-  HOD: 'cui_portal_hod',
-  CAMPUS: 'cui_portal_campus',
-  TEMPLATES: 'cui_portal_templates',
-};
-
-const readJson = (key, fallback) => {
-  try {
-    const saved = localStorage.getItem(key);
-    if (!saved) return fallback;
-    return JSON.parse(saved);
-  } catch {
-    return fallback;
-  }
-};
-
-const asArray = (value, fallback) => {
-  if (Array.isArray(value)) return value;
-  if (value && typeof value === 'object') return [{ ...value, campusId: value.campusId || 'isb' }];
-  return fallback;
-};
-
-const withCampus = (item, campusId = 'isb') => ({ ...item, campusId: item.campusId || campusId });
-
-const deduplicateStudents = (students) => {
-  const seenIdentities = new Set();
-  return students.filter((student) => {
-    const identities = [
-      student.firebaseUid && `uid:${student.firebaseUid.toLowerCase()}`,
-      student.regNo && `reg:${student.regNo.trim().toLowerCase().replace(/[^a-z0-9]/g, '')}`,
-      student.personalEmail && `email:${student.personalEmail.trim().toLowerCase()}`,
-      student.email && `email:${student.email.trim().toLowerCase()}`,
-      student.id && `id:${student.id}`,
-    ].filter(Boolean);
-    const isDuplicate = identities.some((identity) => seenIdentities.has(identity));
-    identities.forEach((identity) => seenIdentities.add(identity));
-    return !isDuplicate;
-  });
-};
+function account(data, user) {
+  const role = data.role;
+  return {
+    ...getAccountFields(data), role, campusId: data.campusId, firebaseUid: user.uid,
+    id: data.id || role.slice(0, 3) + '-' + user.uid, personalEmail: user.email,
+    emailVerified: true, needsProfileCompletion: !data.profileCompleted,
+    notifications: data.notifications || [], documents: data.documents || [],
+  };
+}
 
 export const downloadTemplateFile = async (tpl) => {
   if (!tpl) return;
-  let fileDataUrl = tpl.fileDataUrl;
-  if (!fileDataUrl && tpl.fileBlobId) {
-    try {
-      fileDataUrl = await blobGet(tpl.fileBlobId);
-    } catch {
-      fileDataUrl = null;
-    }
-  }
+  const fileDataUrl = tpl.fileDataUrl;
   const link = document.createElement('a');
   if (fileDataUrl) {
     link.href = fileDataUrl;
@@ -276,58 +146,20 @@ export const downloadTemplateFile = async (tpl) => {
 };
 
 export const PortalProvider = ({ children }) => {
-  const persistReady = useRef(false);
-  const resetTokensRef = useRef({});
-
-  const [selectedCampus, setSelectedCampus] = useState(() => localStorage.getItem(STORAGE_KEYS.CAMPUS) || 'isb');
-  const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
-
-  const [supervisors, setSupervisors] = useState(() => {
-    const saved = asArray(readJson(STORAGE_KEYS.SUPERVISORS, null), INITIAL_SUPERVISORS);
-    return saved.map((item) => withCampus(item));
-  });
-
-  const [students, setStudents] = useState(() => {
-    const saved = readJson(STORAGE_KEYS.STUDENTS, null);
-    if (Array.isArray(saved)) {
-      return deduplicateStudents(saved.map((item) => withCampus({
-        ...item,
-        notifications: item.notifications || [],
-      })));
-    }
-    return [];
-  });
-
-  const [templates, setTemplates] = useState(() => {
-    const saved = readJson(STORAGE_KEYS.TEMPLATES, null);
-    return Array.isArray(saved) ? saved.map((item) => withCampus(item)) : [];
-  });
-
-  const [inchargeUsers, setInchargeUsers] = useState(() =>
-    asArray(readJson(STORAGE_KEYS.INCHARGE, null), INITIAL_INCHARGES).map((item) => withCampus({ ...item, role: 'incharge' }))
-  );
-
-  const [hodUsers, setHodUsers] = useState(() =>
-    asArray(readJson(STORAGE_KEYS.HOD, null), INITIAL_HODS).map((item) => withCampus({ ...item, role: 'hod' }))
-  );
-
-  const [currentUser, setCurrentUser] = useState(() => {
-    const saved = readJson(STORAGE_KEYS.CURRENT_USER, null);
-    return saved ? withCampus({ ...saved, notifications: saved.notifications || [] }) : null;
-  });
+  const [selectedCampus, setSelectedCampus] = useState(() => localStorage.getItem('cui_portal_campus') || 'isb');
+  const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const [supervisors, setSupervisors] = useState([]);
+  const [templates, setTemplates] = useState([]);
+  const [templatesReady, setTemplatesReady] = useState(false);
+  const [currentUser, setCurrentUser] = useState(null);
+  const inchargeUsers = currentUser?.role === 'incharge' ? [currentUser] : [];
+  const hodUsers = currentUser?.role === 'hod' ? [currentUser] : [];
   const [inchargeRoster, setInchargeRoster] = useState({ students: [], supervisors: [], loaded: false });
   const [inchargeRosterLoading, setInchargeRosterLoading] = useState(false);
   const [firebaseAuthUid, setFirebaseAuthUid] = useState(() => auth.currentUser?.uid || null);
   const [authInitialized, setAuthInitialized] = useState(() => Boolean(auth.currentUser));
 
-  // Ref always holds the latest state values for use in callbacks
-  const latestStudents = useRef([]);
-  const latestSupervisors = useRef([]);
-  const latestInchargeUsers = useRef([]);
-  const latestHodUsers = useRef([]);
-  const latestCurrentUser = useRef(null);
   const explicitLoginInProgress = useRef(false);
-  const explicitlyHandledAuthUid = useRef(null);
 
   const [submissionFilter, setSubmissionFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -350,166 +182,69 @@ export const PortalProvider = ({ children }) => {
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const [hydratedStudents, hydratedSupervisors, hydratedIncharge, hydratedHod, hydratedTpls] = await Promise.all([
-        hydrateStudents(students),
-        hydrateUsers(supervisors),
-        hydrateUsers(inchargeUsers),
-        hydrateUsers(hodUsers),
-        hydrateTemplates(templates),
-      ]);
-
-      const hashedStudents = await Promise.all(hydratedStudents.map(ensureHashedPassword));
-      const hashedSupervisors = await Promise.all(hydratedSupervisors.map(ensureHashedPassword));
-      const hashedIncharge = await Promise.all(hydratedIncharge.map(ensureHashedPassword));
-      const hashedHod = await Promise.all(hydratedHod.map(ensureHashedPassword));
-
-      if (cancelled) return;
-      setStudents(deduplicateStudents(hashedStudents));
-      setSupervisors(hashedSupervisors);
-      setInchargeUsers(hashedIncharge);
-      setHodUsers(hashedHod);
-      setTemplates(hydratedTpls);
-      persistReady.current = true;
-    })();
-    return () => { cancelled = true; };
-    // Boot hydrate once.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    if (!persistReady.current) return;
-    persistStudents(students).then((light) => localStorage.setItem(STORAGE_KEYS.STUDENTS, JSON.stringify(light)));
-  }, [students]);
-
-  useEffect(() => {
-    if (!persistReady.current) return;
-    persistUsers(supervisors).then((light) => localStorage.setItem(STORAGE_KEYS.SUPERVISORS, JSON.stringify(light)));
-  }, [supervisors]);
-
-  useEffect(() => {
-    if (!persistReady.current) return;
-    persistUsers(inchargeUsers).then((light) => localStorage.setItem(STORAGE_KEYS.INCHARGE, JSON.stringify(light)));
-  }, [inchargeUsers]);
-
-  useEffect(() => {
-    if (!persistReady.current) return;
-    persistUsers(hodUsers).then((light) => localStorage.setItem(STORAGE_KEYS.HOD, JSON.stringify(light)));
-  }, [hodUsers]);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.CAMPUS, selectedCampus);
+    localStorage.setItem('cui_portal_campus', selectedCampus);
   }, [selectedCampus]);
 
   useEffect(() => {
-    if (!persistReady.current) return;
-    if (currentUser) {
-      persistUsers([currentUser]).then((light) => localStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(light[0])));
-    } else {
-      localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
-    }
-  }, [currentUser]);
-
-  useEffect(() => {
-    if (!persistReady.current) return;
-    persistTemplates(templates).then((light) => localStorage.setItem(STORAGE_KEYS.TEMPLATES, JSON.stringify(light)));
-  }, [templates]);
-
-  // Keep refs in sync so onAuthStateChanged closure always sees latest state
-  useEffect(() => { latestStudents.current = students; }, [students]);
-  useEffect(() => { latestSupervisors.current = supervisors; }, [supervisors]);
-  useEffect(() => { latestInchargeUsers.current = inchargeUsers; }, [inchargeUsers]);
-  useEffect(() => { latestHodUsers.current = hodUsers; }, [hodUsers]);
-  useEffect(() => { latestCurrentUser.current = currentUser; }, [currentUser]);
-
-  // Firebase Auth State Listener — only runs on mount, uses refs for latest state
-  useEffect(() => {
-    const unsubscribe = auth.onAuthStateChanged(async (fbUser) => {
-      setFirebaseAuthUid(fbUser?.uid || null);
+    let generation = 0;
+    const unsubscribe = auth.onAuthStateChanged(async user => {
+      const attempt = ++generation;
       setAuthInitialized(true);
-      // If a currentUser is already set (login() already handled it), do nothing
-      if (
-        explicitLoginInProgress.current
-        || (fbUser && fbUser.uid === explicitlyHandledAuthUid.current)
-        || latestCurrentUser.current
-      ) return;
-
-      if (fbUser && fbUser.email) {
-        // Enforce email verification on auth state restoration
-        if (!fbUser.emailVerified) {
-          return;
-        }
-        try {
-          const cleanEmail = fbUser.email.toLowerCase();
-          const localMatch = findAccountByPersonalEmail(cleanEmail);
-          const firestoreData = await getUserRoleFromFirestore(fbUser.uid, 5000).catch(() => null);
-          const role = firestoreData?.role || localMatch?.role || latestCurrentUser.current?.role;
-          if (!role || !['student', 'supervisor', 'incharge', 'hod'].includes(role)) {
-            return;
-          }
-          const roleUsers = role === 'student' ? latestStudents.current
-            : role === 'supervisor' ? latestSupervisors.current
-              : role === 'incharge' ? latestInchargeUsers.current
-                : role === 'hod' ? latestHodUsers.current : [];
-          const cachedUser = roleUsers.find((user) => user.firebaseUid === fbUser.uid || (user.personalEmail && user.personalEmail.toLowerCase() === cleanEmail)) || localMatch?.user;
-          const userCampus = firestoreData?.campusId || cachedUser?.campusId || selectedCampus || 'isb';
-          const resolvedRegNo = firestoreData?.regNo || cachedUser?.regNo || fbUser.email.split('@')[0].toUpperCase();
-          const resolvedName = firestoreData?.name || cachedUser?.name || fbUser.displayName || fbUser.email;
-          const officialEmail = formatOfficialEmailForDisplay({
-            role,
-            regNo: resolvedRegNo,
-            name: resolvedName,
-            officialEmail: firestoreData?.officialEmail || firestoreData?.email || cachedUser?.officialEmail || cachedUser?.email || '',
-          });
-          const restoredUser = {
-            ...getAccountFields(cachedUser),
-            ...getAccountFields(firestoreData),
-            id: cachedUser?.id || `${role.slice(0, 3)}-${fbUser.uid}`,
-            regNo: resolvedRegNo,
-            name: resolvedName,
-            email: officialEmail || fbUser.email,
-            officialEmail: officialEmail || fbUser.email,
-            personalEmail: cleanEmail,
-            role,
-            campusId: userCampus,
-            firebaseUid: fbUser.uid,
-            needsProfileCompletion: firestoreData?.profileCompleted === true
-              ? false : (cachedUser?.needsProfileCompletion ?? true),
-          };
-          if (role === 'student') {
-            setStudents((prev) => deduplicateStudents([
-              restoredUser,
-              ...prev.filter((user) => user.firebaseUid !== fbUser.uid && (user.personalEmail || '').toLowerCase() !== cleanEmail),
-            ]));
-          } else if (role === 'supervisor') {
-            setSupervisors((prev) => [restoredUser, ...prev.filter((user) => user.firebaseUid !== fbUser.uid && (user.personalEmail || '').toLowerCase() !== cleanEmail)]);
-          } else if (role === 'incharge') {
-            setInchargeUsers((prev) => [restoredUser, ...prev.filter((user) => user.firebaseUid !== fbUser.uid && (user.personalEmail || '').toLowerCase() !== cleanEmail)]);
-          } else if (role === 'hod') {
-            setHodUsers((prev) => [restoredUser, ...prev.filter((user) => user.firebaseUid !== fbUser.uid && (user.personalEmail || '').toLowerCase() !== cleanEmail)]);
-          }
-          setCurrentUser(restoredUser);
-          setSelectedCampus(userCampus);
-          saveUserRoleToFirestore(
-            fbUser.uid,
-            fbUser.email,
-            role,
-            getAccountFields(restoredUser)
-          ).catch(() => { });
-        } catch (err) {
-          console.warn('Notice while restoring signed-in account:', err);
-        }
+      setFirebaseAuthUid(user?.uid || null);
+      setCurrentUser(null);
+      setSupervisors([]);
+      setTemplates([]);
+      setTemplatesReady(false);
+      setInchargeRoster({ students: [], supervisors: [], loaded: false });
+      setViewingDocument(null);
+      setSignatureModalConfig(null);
+      if (!user?.emailVerified || explicitLoginInProgress.current) return;
+      try {
+        const data = await getUserRoleFromFirestore(user.uid);
+        if (!data || attempt !== generation) return;
+        setCurrentUser(account(data, user));
+        setSelectedCampus(data.campusId);
+      } catch {
+        if (attempt === generation) showToast('Unable to restore your account. Please sign in again.', 'error');
       }
     });
-    return () => unsubscribe();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => { generation++; unsubscribe(); };
   }, []);
 
+  useEffect(() => {
+    const uid = currentUser?.firebaseUid;
+    if (!uid || uid !== auth.currentUser?.uid) return;
+    const user = auth.currentUser;
+    return subscribeProfile(uid, data => {
+      if (auth.currentUser?.uid !== uid) return;
+      if (!data) return setCurrentUser(null);
+      const profile = account(data, user);
+      setCurrentUser(profile);
+    }, () => {
+      setCurrentUser(null);
+      showToast('Profile unavailable. Sign in again.', 'error');
+    });
+  }, [currentUser?.firebaseUid]);
+
   const showToast = (message, type = 'success') => {
-    setToastMessage({ message, type, id: Date.now() });
-    setTimeout(() => setToastMessage(null), 4000);
+    const toast = { message, type, id: Date.now() };
+    setToastMessage(toast);
+    setTimeout(() => setToastMessage(active => active === toast ? null : active), 5000);
   };
+
+  useEffect(() => {
+    if (currentUser?.role !== 'student') return;
+    let cancelled = false;
+    setSupervisors([]);
+    if (currentUser.assignedSupervisorUid) {
+      portalAction('mentor', currentUser.firebaseUid).then(mentor => {
+        if (!cancelled && mentor) setSupervisors([mentor]);
+      }).catch(() => {
+        if (!cancelled) showToast('Could not load supervisor details.', 'error');
+      });
+    }
+    return () => { cancelled = true; };
+  }, [currentUser?.firebaseUid, currentUser?.role, currentUser?.assignedSupervisorUid]);
 
   const inchargeCampus = currentUser?.campusId || selectedCampus;
   useEffect(() => {
@@ -531,9 +266,7 @@ export const PortalProvider = ({ children }) => {
     let latestRemoteSupervisors = null;
 
     const matchesCampus = (user) => {
-      const userCampus = (user.campusId || 'isb').toLowerCase();
-      const targetCampus = (inchargeCampus || 'isb').toLowerCase();
-      return userCampus === targetCampus || (userCampus.startsWith('isb') && targetCampus.startsWith('isb'));
+      return user.campusId === inchargeCampus;
     };
 
     const syncRosterFromSnapshots = () => {
@@ -546,7 +279,7 @@ export const PortalProvider = ({ children }) => {
             id: remote.id || `sup-${remote.firebaseUid}`,
             role: 'supervisor',
           }))
-        : latestSupervisors.current.filter((s) => s.firebaseUid || s.personalEmail);
+        : [];
 
       const supervisorByUid = new Map(
         mergedSupervisors.map((supervisor) => [supervisor.firebaseUid, supervisor])
@@ -568,8 +301,7 @@ export const PortalProvider = ({ children }) => {
         };
       });
 
-      const deduplicated = deduplicateStudents(mergedStudents);
-      setStudents(deduplicated);
+      const deduplicated = mergedStudents;
       if (latestRemoteSupervisors !== null) {
         setSupervisors(mergedSupervisors);
       }
@@ -577,7 +309,7 @@ export const PortalProvider = ({ children }) => {
       setInchargeRosterLoading(false);
     };
 
-    const unsubStudents = subscribeToUsersByRoleFromFirestore(
+    const unsubStudents = subscribeRoster(currentUser,
       'student',
       (list) => {
         latestRemoteStudents = Array.isArray(list) ? list : [];
@@ -585,13 +317,14 @@ export const PortalProvider = ({ children }) => {
       },
       () => {
         if (!cancelled) {
-          setInchargeRoster({ students: [], supervisors: latestSupervisors.current, loaded: false });
+          showToast('Unable to load the campus roster.', 'error');
+          setInchargeRoster({ students: [], supervisors: [], loaded: false });
           setInchargeRosterLoading(false);
         }
       }
     );
 
-    const unsubSupervisors = subscribeToUsersByRoleFromFirestore(
+    const unsubSupervisors = subscribeRoster(currentUser,
       'supervisor',
       (list) => {
         latestRemoteSupervisors = Array.isArray(list) ? list : [];
@@ -613,49 +346,27 @@ export const PortalProvider = ({ children }) => {
   }, [currentUser?.role, inchargeCampus, firebaseAuthUid, authInitialized]);
 
   useEffect(() => {
-    if (!currentUser) return undefined;
+    setTemplatesReady(false);
+    setTemplates([]);
+    if (!currentUser) return;
+    return subscribeTemplates(currentUser.campusId, list => {
+      setTemplates(list.map(t => ({ ...t, requiredSignatures: signatures })));
+      setTemplatesReady(true);
+    }, () => {
+      setTemplatesReady(false);
+      showToast('Could not load campus requirements. Clearance is unavailable.', 'error');
+    });
+  }, [currentUser?.firebaseUid, currentUser?.campusId]);
 
-    let cancelled = false;
-    const campusId = currentUser.campusId || selectedCampus;
-    getTemplatesFromFirestore(campusId, 1000)
-      .then((loadedTemplates) => {
-        if (!cancelled && Array.isArray(loadedTemplates) && loadedTemplates.length > 0) {
-          setTemplates((prev) => {
-            const remoteMap = new Map(loadedTemplates.map((t) => [t.id, t]));
-            const merged = prev.map((local) => remoteMap.get(local.id) || local);
-            loadedTemplates.forEach((remote) => {
-              if (!merged.some((m) => m.id === remote.id)) merged.push(remote);
-            });
-            return merged;
-          });
-        }
-      })
-      .catch((err) => {
-        console.warn('Notice while loading campus templates from Firebase:', err);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [currentUser?.firebaseUid, currentUser?.campusId, selectedCampus]);
-
-  const viewCampus = currentUser?.role === 'student'
-    ? (currentUser.campusId || selectedCampus)
-    : selectedCampus;
-
+  const viewCampus = currentUser?.campusId || selectedCampus;
   const campusStudents = useMemo(() => {
     if (!currentUser) return [];
-    const activeCampus = (currentUser?.campusId || selectedCampus || 'isb').toLowerCase();
-    // For HOD, Incharge, and Supervisor, ONLY show registered students fetched from the database (never stale localStorage)
-    const sourceStudents = currentUser.role !== 'student'
-      ? (inchargeRoster.loaded ? (inchargeRoster.students || []) : [])
-      : deduplicateStudents([...students, ...(inchargeRoster.students || [])]);
-    return sourceStudents.filter((student) => {
-      const studentCampus = (student.campusId || 'isb').toLowerCase();
-      return studentCampus === activeCampus
-        || (studentCampus.startsWith('isb') && activeCampus.startsWith('isb'))
-        || !student.campusId;
-    });
-  }, [currentUser, students, inchargeRoster.students, inchargeRoster.loaded, selectedCampus]);
+    const roster = currentUser.role === 'student' ? [currentUser] : inchargeRoster.students;
+    return roster.filter(s => s.campusId === viewCampus).map(student => ({
+      ...student,
+      status: statusFor(student.documents, templatesReady ? templates : null, viewCampus),
+    }));
+  }, [currentUser, inchargeRoster.students, templatesReady, templates, viewCampus]);
 
   const campusSupervisors = useMemo(() => {
     const activeCampus = (currentUser?.campusId || viewCampus || 'isb').toLowerCase();
@@ -688,42 +399,8 @@ export const PortalProvider = ({ children }) => {
     ? currentUser
     : (campusHods[0] || hodUsers[0] || null);
 
-  const isStudentFullyCleared = (student) => {
-    const docs = Array.isArray(student?.documents) ? student.documents : [];
-    if (docs.length === 0) return false;
-
-    const requiredTemplateIds = templates.map((tpl) => tpl.id).filter(Boolean);
-    if (requiredTemplateIds.length > 0) {
-      const submittedTemplateIds = new Set(
-        docs.filter((doc) => doc?.templateId && requiredTemplateIds.includes(doc.templateId)).map((doc) => doc.templateId)
-      );
-      if (!requiredTemplateIds.every((templateId) => submittedTemplateIds.has(templateId))) {
-        return false;
-      }
-    }
-
-    return docs.every((doc) => doc.studentSigned && doc.supervisorSigned && doc.inchargeSigned && doc.hodSigned);
-  };
-
-  const getStudentOverallStatus = (documents = [], campusId = viewCampus) => {
-    if (!Array.isArray(documents) || documents.length === 0) return 'pending_submission';
-
-    const requiredTemplateIds = templates.map((tpl) => tpl.id).filter(Boolean);
-    const allRequiredTemplatesSubmitted = requiredTemplateIds.length === 0 || requiredTemplateIds.every((templateId) =>
-      documents.some((doc) => doc.templateId === templateId)
-    );
-
-    const allDocsCompleted = documents.every((doc) =>
-      doc.studentSigned && doc.supervisorSigned && doc.inchargeSigned && doc.hodSigned
-    );
-    if (allDocsCompleted && allRequiredTemplatesSubmitted) return 'completed';
-
-    if (documents.some((doc) => doc.studentSigned && !doc.supervisorSigned)) return 'pending_supervisor';
-    if (documents.some((doc) => doc.supervisorSigned && !doc.inchargeSigned)) return 'pending_incharge';
-    if (documents.some((doc) => doc.inchargeSigned && !doc.hodSigned)) return 'pending_hod';
-
-    return 'pending_submission';
-  };
+  const getStudentOverallStatus = (docs, campusId) => statusFor(docs, templatesReady ? templates : null, campusId);
+  const isStudentFullyCleared = student => getStudentOverallStatus(student?.documents, student?.campusId) === 'completed';
 
   const ROLE_NAMES = {
     student: 'Student',
@@ -732,50 +409,12 @@ export const PortalProvider = ({ children }) => {
     hod: 'Head of Department (HOD)',
   };
 
-  const switchRole = (role, id = null) => {
-    if (currentUser && currentUser.role !== role) {
-      showToast(
-        `Role-Based Access Control: You are logged in as ${ROLE_NAMES[currentUser.role] || currentUser.role}. To access ${ROLE_NAMES[role] || role} portal, please Sign Out and log in with a ${ROLE_NAMES[role] || role} account.`,
-        'error'
-      );
-      return;
-    }
-  };
-
-  const findAccount = (identifier) => {
-    const cleanId = identifier.trim();
-    const foundStudent = students.find((s) => isUserMatch(s, cleanId));
-    if (foundStudent) return { user: foundStudent, role: 'student' };
-    const foundSupervisor = supervisors.find((s) => isUserMatch(s, cleanId));
-    if (foundSupervisor) return { user: foundSupervisor, role: 'supervisor' };
-    const foundIncharge = inchargeUsers.find((s) => isUserMatch(s, cleanId));
-    if (foundIncharge) return { user: foundIncharge, role: 'incharge' };
-    const foundHod = hodUsers.find((s) => isUserMatch(s, cleanId));
-    if (foundHod) return { user: foundHod, role: 'hod' };
-    return null;
-  };
-
-  const findAccountByPersonalEmail = (email) => {
-    const accountLists = [
-      [students, 'student'],
-      [supervisors, 'supervisor'],
-      [inchargeUsers, 'incharge'],
-      [hodUsers, 'hod'],
-    ];
-    for (const [users, role] of accountLists) {
-      const user = findPersonalEmailAccount(users, email);
-      if (user) return { user, role };
-    }
-    return null;
-  };
-
   const logout = async () => {
     try {
       await firebaseLogout();
     } catch (err) {
-      console.warn('Firebase logout warning:', err);
+      return showToast(formatFirebaseError(err), 'error');
     }
-    explicitlyHandledAuthUid.current = null;
     setInchargeRoster({ students: [], supervisors: [], loaded: false });
     setSubmissionFilter('all');
     setSearchQuery('');
@@ -802,7 +441,6 @@ export const PortalProvider = ({ children }) => {
     try {
       const credential = await firebaseLogin(cleanEmail, password);
       fbUser = credential.user;
-      explicitlyHandledAuthUid.current = fbUser.uid;
     } catch (err) {
       explicitLoginInProgress.current = false;
       return { success: false, error: formatFirebaseError(err) };
@@ -820,19 +458,15 @@ export const PortalProvider = ({ children }) => {
       };
     }
 
-    const localMatch = findAccountByPersonalEmail(cleanEmail) || findAccount(cleanEmail);
-
     let firestoreData = null;
     try {
       firestoreData = await getUserRoleFromFirestore(fbUser.uid, 5000);
     } catch (err) {
-      console.warn('Firestore fetch notice during login:', err);
+      explicitLoginInProgress.current = false;
+      await firebaseLogout();
+      return { success: false, error: formatFirebaseError(err) };
     }
-
-    // ── ACCOUNT EXISTENCE GATE ──
-    // If no record exists in Firestore AND no match in local state, this email
-    // has never registered through the portal signup flow. Reject immediately.
-    if (!firestoreData && !localMatch) {
+    if (!firestoreData || auth.currentUser?.uid !== fbUser.uid) {
       await firebaseLogout();
       explicitLoginInProgress.current = false;
       return {
@@ -842,7 +476,7 @@ export const PortalProvider = ({ children }) => {
     }
 
     // Determine role and enforce cross-role checks
-    const userRole = firestoreData?.role || localMatch?.role || selectedRole;
+    const userRole = firestoreData.role;
     if (userRole && userRole !== selectedRole) {
       await firebaseLogout();
       explicitLoginInProgress.current = false;
@@ -855,7 +489,7 @@ export const PortalProvider = ({ children }) => {
     }
 
     // ── CAMPUS VERIFICATION CHECK: Firestore & User Record Campus Enforcement ──
-    const registeredCampusId = firestoreData?.campusId || localMatch?.user?.campusId || selectedCampus;
+    const registeredCampusId = firestoreData.campusId;
     if (registeredCampusId && registeredCampusId !== selectedCampus) {
       await firebaseLogout();
       explicitLoginInProgress.current = false;
@@ -869,55 +503,12 @@ export const PortalProvider = ({ children }) => {
       };
     }
 
-    const accountList = selectedRole === 'student' ? latestStudents.current
-      : selectedRole === 'supervisor' ? latestSupervisors.current
-        : selectedRole === 'incharge' ? latestInchargeUsers.current : latestHodUsers.current;
-    const cachedUser = accountList.find((user) => user.firebaseUid === fbUser.uid || (user.personalEmail && user.personalEmail.toLowerCase() === cleanEmail)) || localMatch?.user;
-
-    const resolvedRegNo = firestoreData?.regNo || cachedUser?.regNo || cleanEmail.split('@')[0].toUpperCase();
-    const resolvedName = firestoreData?.name || cachedUser?.name || fbUser.displayName || cleanEmail;
-    const officialEmail = formatOfficialEmailForDisplay({
-      role: selectedRole,
-      regNo: resolvedRegNo,
-      name: resolvedName,
-      officialEmail: firestoreData?.officialEmail || firestoreData?.email || cachedUser?.officialEmail || cachedUser?.email || '',
-    });
-    const updatedUser = {
-      ...getAccountFields(cachedUser),
-      ...getAccountFields(firestoreData),
-      id: cachedUser?.id || `${selectedRole.slice(0, 3)}-${fbUser.uid}`,
-      regNo: resolvedRegNo,
-      name: resolvedName,
-      email: officialEmail || cleanEmail,
-      officialEmail: officialEmail || cleanEmail,
-      personalEmail: cleanEmail,
-      role: selectedRole,
-      campusId: registeredCampusId,
-      firebaseUid: fbUser.uid,
-      emailVerified: true,
-      needsProfileCompletion: firestoreData?.profileCompleted === true ? false : (cachedUser?.needsProfileCompletion ?? true),
-    };
-    if (selectedRole === 'student') {
-      setStudents((prev) => deduplicateStudents([updatedUser, ...prev.filter((user) => user.firebaseUid !== fbUser.uid && (user.personalEmail || '').toLowerCase() !== cleanEmail)]));
-    } else if (selectedRole === 'supervisor') {
-      setSupervisors((prev) => [updatedUser, ...prev.filter((user) => user.firebaseUid !== fbUser.uid && (user.personalEmail || '').toLowerCase() !== cleanEmail)]);
-    } else if (selectedRole === 'incharge') {
-      setInchargeUsers((prev) => [updatedUser, ...prev.filter((user) => user.firebaseUid !== fbUser.uid && (user.personalEmail || '').toLowerCase() !== cleanEmail)]);
-    } else {
-      setHodUsers((prev) => [updatedUser, ...prev.filter((user) => user.firebaseUid !== fbUser.uid && (user.personalEmail || '').toLowerCase() !== cleanEmail)]);
-    }
+    const updatedUser = account(firestoreData, fbUser);
     setSubmissionFilter('all');
     setSearchQuery('');
     setSelectedSupervisorFilter('all');
     setSelectedCampus(registeredCampusId);
     setCurrentUser(updatedUser);
-
-    saveUserRoleToFirestore(
-      fbUser.uid,
-      cleanEmail,
-      selectedRole,
-      getAccountFields(updatedUser)
-    ).catch(() => { });
 
     explicitLoginInProgress.current = false;
     showToast(`Welcome back, ${updatedUser.name}! Logged in as ${ROLE_NAMES[selectedRole] || selectedRole}.`);
@@ -940,50 +531,9 @@ export const PortalProvider = ({ children }) => {
       return { success: false, error: 'Please use a personal email address, not your university email.' };
     }
 
-    let cleanRegNo = rawInput.toUpperCase();
-    let officialEmail = '';
-
-    if (isStudent) {
-      officialEmail = `${cleanRegNo}@ISBSTUDENT.COMSATS.EDU.PK`;
-    } else if (isValidOfficialEmailForRole(rawInput, userData.role)) {
-      officialEmail = rawInput.toLowerCase();
-      cleanRegNo = rawInput.split('@')[0].toUpperCase();
-    } else {
-      officialEmail = buildEmployeeOfficialEmail(userData.name, rawInput);
-    }
-
-    // ── DUPLICATE ACCOUNT CHECK across ALL roles ──
-    const existing = findAccountByPersonalEmail(personalEmail) || findAccount(officialEmail) || findAccount(cleanRegNo);
-    if (existing) {
-      let activeInDb = false;
-      try {
-        activeInDb = existing.user.firebaseUid
-          ? await getUserRoleFromFirestore(existing.user.firebaseUid, 2000)
-          : await findUserInFirestoreByEmail(personalEmail);
-      } catch (err) {
-        console.warn('Notice while checking existing account in Firebase:', err);
-      }
-
-      // If it only exists in stale browser state but was deleted from the database, purge it!
-      if (!activeInDb) {
-        if (existing.role === 'student') {
-          setStudents((prev) => prev.filter((u) => u.id !== existing.user.id && (u.personalEmail || '').toLowerCase() !== personalEmail.toLowerCase()));
-        } else if (existing.role === 'supervisor') {
-          setSupervisors((prev) => prev.filter((u) => u.id !== existing.user.id && (u.personalEmail || '').toLowerCase() !== personalEmail.toLowerCase()));
-        } else if (existing.role === 'incharge') {
-          setInchargeUsers((prev) => prev.filter((u) => u.id !== existing.user.id && (u.personalEmail || '').toLowerCase() !== personalEmail.toLowerCase()));
-        } else if (existing.role === 'hod') {
-          setHodUsers((prev) => prev.filter((u) => u.id !== existing.user.id && (u.personalEmail || '').toLowerCase() !== personalEmail.toLowerCase()));
-        }
-      } else {
-        const existingRoleName = ROLE_NAMES[existing.role] || existing.role;
-        return {
-          success: false,
-          error: `Duplicate Account Denied: Registration/employee ID or personal email is already registered as a ${existingRoleName}. Duplicate accounts are prohibited.`
-        };
-      }
-    }
-
+    if (!isStudent) return { success: false, error: 'Staff accounts require university approval.' };
+    const cleanRegNo = rawInput.toUpperCase();
+    const officialEmail = campusId === 'isb' ? cleanRegNo + '@ISBSTUDENT.COMSATS.EDU.PK' : null;
     const newRecord = {
       regNo: cleanRegNo,
       personalEmail,
@@ -997,55 +547,21 @@ export const PortalProvider = ({ children }) => {
       internshipCompany: userData.internshipCompany || null,
       internshipRole: userData.internshipRole || null,
       role: userData.role,
-      profileCompleted: false,
-      emailVerified: false,
-      status: 'pending_submission',
-      documents: [],
-      notifications: [],
     };
 
-    let firebaseUid = null;
     try {
-      const userCred = await firebaseSignup(
+      await firebaseSignup(
         personalEmail,
         userData.password,
         userData.name,
         newRecord
       );
-      firebaseUid = userCred?.user?.uid || null;
+
     } catch (fbErr) {
       console.error('Firebase signup error:', fbErr);
       return { success: false, error: formatFirebaseError(fbErr) };
     }
 
-    const localRecord = {
-      id: `${userData.role.slice(0, 3)}-${firebaseUid}`,
-      firebaseUid,
-      ...newRecord,
-      cgpa: null,
-      creditHoursCompleted: null,
-      phone: null,
-      department: null,
-      office: null,
-      assignedSupervisorId: null,
-      internshipMode: null,
-      internshipDuration: null,
-      avatar: null,
-      needsProfileCompletion: true,
-    };
-
-    if (userData.role === 'student') {
-      setStudents((prev) => deduplicateStudents([localRecord, ...prev]));
-    } else if (userData.role === 'supervisor') {
-      setSupervisors((prev) => [...prev, localRecord]);
-    } else if (userData.role === 'incharge') {
-      setInchargeUsers((prev) => [...prev, localRecord]);
-    } else if (userData.role === 'hod') {
-      setHodUsers((prev) => [...prev, localRecord]);
-    }
-
-    // IMPORTANT: Do NOT call setCurrentUser!
-    // The user must verify their email before accessing the portal.
     showToast(`Verification link sent to ${personalEmail}. Please verify your email before signing in.`, 'info');
     return {
       success: true,
@@ -1053,11 +569,6 @@ export const PortalProvider = ({ children }) => {
       email: personalEmail,
       password: userData.password,
     };
-  };
-
-  const findUserByEmail = (email) => {
-    if (!email) return null;
-    return findAccountByPersonalEmail(email);
   };
 
   const resendEmailVerification = async (email = null, password = null) => {
@@ -1090,156 +601,24 @@ export const PortalProvider = ({ children }) => {
     if (isOfficialUniversityEmail(cleanEmail)) {
       return { success: false, error: 'Please use the personal email address associated with your account.' };
     }
-    const match = findUserByEmail(cleanEmail);
-
-    let fbSuccess = false;
-    let fbError = null;
-
     try {
       await firebaseResetPassword(cleanEmail);
-      fbSuccess = true;
-    } catch (fbErr) {
-      fbError = fbErr;
-      console.warn('Firebase password reset notice:', fbErr);
+      return { success: true, email: cleanEmail };
+    } catch (error) {
+      return { success: false, error: formatFirebaseError(error) };
     }
-
-    if (!fbSuccess && !match) {
-      return {
-        success: false,
-        error: formatFirebaseError(fbError) || `No registered account found matching "${email}". Please check your email address.`
-      };
-    }
-
-    showToast(`Password reset link dispatched via Firebase to ${cleanEmail}. Please check your inbox.`, 'info');
-
-    return {
-      success: true,
-      email: cleanEmail,
-      user: match?.user || null,
-      message: `Password reset link dispatched via Firebase to ${cleanEmail}. Please check your inbox.`,
-    };
   };
 
-  const resetPassword = async (email, newPassword, token) => {
-    if (!newPassword || newPassword.length < 4) {
-      return { success: false, error: 'Password must be at least 4 characters long.' };
-    }
-    if (!token || !token.trim()) {
-      return { success: false, error: 'Reset token is required.' };
-    }
-
-    const match = findUserByEmail(email);
-    if (!match) {
-      return { success: false, error: 'Account not found. Cannot reset password.' };
-    }
-
-    const storedToken = resetTokensRef.current[match.user.id] || {
-      resetToken: match.user.resetToken,
-      resetTokenExpires: match.user.resetTokenExpires,
-    };
-    const tokenOk = storedToken.resetToken === token.trim() && storedToken.resetTokenExpires > Date.now();
-    if (!tokenOk) {
-      return { success: false, error: 'Invalid or expired reset token. Request a new one.' };
-    }
-
-    const hashed = await hashPassword(newPassword);
-    delete resetTokensRef.current[match.user.id];
-    const cleared = { password: hashed, resetToken: null, resetTokenExpires: null };
-
-    if (match.role === 'student') {
-      setStudents((prev) => prev.map((s) => (s.id === match.user.id ? { ...s, ...cleared } : s)));
-    } else if (match.role === 'supervisor') {
-      setSupervisors((prev) => prev.map((s) => (s.id === match.user.id ? { ...s, ...cleared } : s)));
-    } else if (match.role === 'incharge') {
-      setInchargeUsers((prev) => prev.map((s) => (s.id === match.user.id ? { ...s, ...cleared } : s)));
-    } else if (match.role === 'hod') {
-      setHodUsers((prev) => prev.map((s) => (s.id === match.user.id ? { ...s, ...cleared } : s)));
-    }
-
-    if (currentUser?.id === match.user.id) {
-      setCurrentUser((prev) => ({ ...prev, ...cleared }));
-    }
-
-    showToast(`Password successfully reset for ${match.user.name}! You can now sign in with your new password.`);
-    return { success: true, user: match.user, role: match.role };
-  };
-
-  const deleteAccount = async (targetUserId = null, targetFirebaseUid = null, targetEmail = null) => {
+  const deleteAccount = async (_id, uid) => {
     try {
-      const isSelf = !targetUserId || (currentUser && currentUser.id === targetUserId);
-      const firebaseRosterStudent = currentUser?.role === 'incharge'
-        ? inchargeRoster.students.find((student) =>
-          student.id === targetUserId || (targetFirebaseUid && student.firebaseUid === targetFirebaseUid)
-        )
-        : null;
-      const userToDelete = isSelf
-        ? currentUser
-        : firebaseRosterStudent || (findAccountByPersonalEmail(targetEmail) || findAccount(targetUserId))?.user;
-
-      if (!userToDelete) {
-        return { success: false, error: 'User account not found to delete.' };
-      }
-
-      const uid = targetFirebaseUid || userToDelete.firebaseUid;
-      const email = (targetEmail || userToDelete.personalEmail || userToDelete.email || '').toLowerCase();
-
-      // 1. Delete user from Firestore database
-      if (uid || email) {
-        await deleteUserFromFirestore(uid, email);
-      }
-
-      // 2. If deleting self, delete user from Firebase Auth
-      if (isSelf) {
-        await firebaseDeleteCurrentUser().catch((err) => {
-          console.warn('Firebase delete current user notice:', err);
-        });
-      }
-
-      // 3. Remove user from local state arrays
-      if (userToDelete.role === 'student' || userToDelete.id.startsWith('std-')) {
-        setStudents((prev) => prev.filter((u) =>
-          u.id !== userToDelete.id
-          && u.firebaseUid !== uid
-          && (u.personalEmail || '').toLowerCase() !== email
-        ));
-        setInchargeRoster((prev) => ({
-          ...prev,
-          students: prev.students.filter((student) => student.firebaseUid !== uid),
-        }));
-      } else if (userToDelete.role === 'supervisor' || userToDelete.id.startsWith('sup-')) {
-        setSupervisors((prev) => prev.filter((u) =>
-          u.id !== userToDelete.id
-          && u.firebaseUid !== uid
-          && (u.personalEmail || '').toLowerCase() !== email
-        ));
-        setInchargeRoster((prev) => ({
-          ...prev,
-          supervisors: prev.supervisors.filter((supervisor) => supervisor.firebaseUid !== uid),
-          students: prev.students.map((student) => student.assignedSupervisorUid === uid
-            ? { ...student, assignedSupervisorId: '', assignedSupervisorUid: null }
-            : student),
-        }));
-      } else if (userToDelete.role === 'incharge' || userToDelete.id.startsWith('inc-')) {
-        setInchargeUsers((prev) => prev.filter((u) => u.id !== userToDelete.id && (u.personalEmail || '').toLowerCase() !== email));
-      } else if (userToDelete.role === 'hod' || userToDelete.id.startsWith('hod-')) {
-        setHodUsers((prev) => prev.filter((u) => u.id !== userToDelete.id && (u.personalEmail || '').toLowerCase() !== email));
-      }
-
-      // 4. If self, log out and notify
-      if (isSelf) {
-        await firebaseLogout().catch(() => { });
-        setCurrentUser(null);
-        showToast('Your account was deleted from the database. This email can now be reused to create a new account.');
-      } else {
-        showToast(`Account for ${userToDelete.name} was permanently deleted from the database.`);
-      }
-
+      await portalAction('delete', uid);
+      if (uid === currentUser.firebaseUid) await firebaseLogout();
+      showToast('Account removed.');
       return { success: true };
-    } catch (err) {
-      console.error('deleteAccount error:', err);
-      const errMsg = formatFirebaseError(err) || 'Failed to delete account.';
-      showToast(errMsg, 'error');
-      return { success: false, error: errMsg };
+    } catch (error) {
+      const message = 'Deletion could not be confirmed. Sign in again or contact the administrator. ' + formatFirebaseError(error);
+      showToast(message, 'error');
+      return { success: false, error: message };
     }
   };
 
@@ -1261,37 +640,14 @@ export const PortalProvider = ({ children }) => {
       sanitizedFields.officialEmail = sanitizedFields.email;
     }
 
-    const updated = {
-      ...currentUser,
-      ...sanitizedFields,
-      needsProfileCompletion: false,
-    };
-
     try {
-      await saveUserRoleToFirestore(
-        currentUser.firebaseUid,
-        currentUser.personalEmail || currentUser.email || '',
-        currentUser.role,
-        { ...sanitizedFields, profileCompleted: true }
-      );
-    } catch (err) {
-      console.error('Failed to save account profile to Firebase:', err);
-      showToast(`Could not save your profile to Firebase: ${formatFirebaseError(err)}`, 'error');
-      return;
+      await saveProfile(currentUser.firebaseUid, { ...sanitizedFields, profileCompleted: true });
+      showToast('Profile saved.');
+      return true;
+    } catch (error) {
+      showToast(formatFirebaseError(error), 'error');
+      return false;
     }
-
-    setCurrentUser(updated);
-    const matcher = (u) => u.id === currentUser.id || (currentUser.firebaseUid && u.firebaseUid === currentUser.firebaseUid);
-    if (currentUser.role === 'student') {
-      setStudents((prev) => prev.map((std) => matcher(std) ? { ...std, ...sanitizedFields, needsProfileCompletion: false } : std));
-    } else if (currentUser.role === 'supervisor') {
-      setSupervisors((prev) => prev.map((sup) => matcher(sup) ? { ...sup, ...sanitizedFields, needsProfileCompletion: false } : sup));
-    } else if (currentUser.role === 'incharge') {
-      setInchargeUsers((prev) => prev.map((u) => matcher(u) ? { ...u, ...sanitizedFields, needsProfileCompletion: false } : u));
-    } else if (currentUser.role === 'hod') {
-      setHodUsers((prev) => prev.map((u) => matcher(u) ? { ...u, ...sanitizedFields, needsProfileCompletion: false } : u));
-    }
-    showToast('Official profile details updated successfully!');
   };
 
   const updateUserAvatar = async (newAvatarUrl) => {
@@ -1304,222 +660,56 @@ export const PortalProvider = ({ children }) => {
       optimizedAvatar = newAvatarUrl;
     }
 
-    // Immediately update in local state so the user sees the photo updated right away
-    setCurrentUser((prev) => ({ ...prev, avatar: optimizedAvatar }));
-    const matcher = (u) => u.id === currentUser.id || (currentUser.firebaseUid && u.firebaseUid === currentUser.firebaseUid);
-    if (currentUser.role === 'student') {
-      setStudents((prev) => prev.map((std) => matcher(std) ? { ...std, avatar: optimizedAvatar } : std));
-    } else if (currentUser.role === 'supervisor') {
-      setSupervisors((prev) => prev.map((sup) => matcher(sup) ? { ...sup, avatar: optimizedAvatar } : sup));
-    } else if (currentUser.role === 'incharge') {
-      setInchargeUsers((prev) => prev.map((u) => matcher(u) ? { ...u, avatar: optimizedAvatar } : u));
-    } else if (currentUser.role === 'hod') {
-      setHodUsers((prev) => prev.map((u) => matcher(u) ? { ...u, avatar: optimizedAvatar } : u));
-    }
-
-    // Persist to Firebase in background if signed in via Firebase Auth
-    if (currentUser.firebaseUid) {
-      saveUserRoleToFirestore(
-        currentUser.firebaseUid,
-        currentUser.personalEmail || currentUser.email || '',
-        currentUser.role,
-        { avatar: optimizedAvatar }
-      ).catch((err) => {
-        console.warn('Firebase avatar sync notice:', err);
-      });
-    }
-
-    showToast('Profile photo updated successfully!');
-  };
-
-  const persistStudentFields = async (student, fields) => {
-    if (!student?.firebaseUid) return;
     try {
-      await saveUserRoleToFirestore(
-        student.firebaseUid,
-        student.personalEmail || student.email || '',
-        'student',
-        fields
-      );
-    } catch (err) {
-      console.warn('Notice while syncing student fields to Firebase:', err);
+      const avatar = await uploadAsset('avatar', optimizedAvatar);
+      await saveProfile(currentUser.firebaseUid, { avatar });
+      showToast('Profile photo updated.');
+    } catch (error) {
+      showToast(formatFirebaseError(error), 'error');
     }
   };
 
-  const updateStudentLocally = (updatedStudent) => {
-    const matchesStudent = (candidate) => candidate.id === updatedStudent.id
-      || Boolean(updatedStudent.firebaseUid && candidate.firebaseUid === updatedStudent.firebaseUid);
-    setStudents((previous) => previous.map((candidate) =>
-      matchesStudent(candidate) ? updatedStudent : candidate
-    ));
-    setInchargeRoster((previous) => ({
-      ...previous,
-      students: previous.students.map((candidate) =>
-        matchesStudent(candidate) ? updatedStudent : candidate
-      ),
-    }));
-    if (currentUser?.firebaseUid === updatedStudent.firebaseUid) {
-      setCurrentUser((previous) => ({ ...previous, ...updatedStudent }));
+  const run = async (task, success) => {
+    try {
+      await task();
+      if (success) showToast(success);
+      return true;
+    } catch (error) {
+      showToast(formatFirebaseError(error), 'error');
+      return false;
     }
   };
 
-  const assignSupervisor = async (studentId, supervisorId) => {
-    const student = campusStudents.find((candidate) => candidate.id === studentId)
-      || students.find((candidate) => candidate.id === studentId);
-    if (!student) {
-      showToast('Student account could not be found.', 'error');
-      return;
-    }
-    const availableSupervisors = (inchargeRoster.supervisors && inchargeRoster.supervisors.length > 0)
-      ? inchargeRoster.supervisors
-      : (campusSupervisors.length > 0 ? campusSupervisors : supervisors);
-    const supervisor = supervisorId
-      ? availableSupervisors.find((candidate) => candidate.id === supervisorId || candidate.firebaseUid === supervisorId)
-      : null;
-    if (supervisorId && !supervisor) {
-      showToast('Select a registered supervisor account.', 'error');
-      return;
-    }
+  const change = (studentId, action, fields, message) => run(async () => {
+    const student = campusStudents.find(item => item.id === studentId);
+    if (!student?.firebaseUid) throw new Error('Student unavailable. Refresh the roster.');
+    await portalAction(action, student.firebaseUid, await fields());
+  }, message);
 
-    const updatedStudent = {
-      ...student,
-      assignedSupervisorId: supervisor?.id || '',
-      assignedSupervisorUid: supervisor?.firebaseUid || null,
-    };
+  const assignSupervisor = (studentId, supervisorId) => change(studentId, 'assign', () => {
+    const supervisor = supervisors.find(s => s.id === supervisorId || s.firebaseUid === supervisorId);
+    if (supervisorId && !supervisor) throw new Error('Select a registered supervisor.');
+    return { supervisorUid: supervisor?.firebaseUid || null };
+  }, 'Supervisor assignment saved.');
 
-    updateStudentLocally(updatedStudent);
-    showToast(`Assigned supervisor ${supervisor ? supervisor.name : 'None'} to student.`);
+  const uploadStudentDocument = (studentId, data) => change(studentId, 'submit', async () => ({
+    docId: crypto.randomUUID(), templateId: data.templateId, title: data.title,
+    fileName: data.fileName, fileSize: data.fileSize,
+    file: await uploadAsset('document', data.fileDataUrl),
+    signature: await uploadAsset('signature', data.studentSignatureDataUrl),
+  }), 'Signed submission saved.');
 
-    persistStudentFields(updatedStudent, {
-      assignedSupervisorId: updatedStudent.assignedSupervisorId || null,
-      assignedSupervisorUid: updatedStudent.assignedSupervisorUid,
-    }).catch((err) => {
-      console.warn('Notice while saving supervisor assignment:', err);
-    });
-  };
+  const deleteStudentDocument = (studentId, docId) => change(studentId, 'withdraw', () => ({ docId }), 'Submission withdrawn.');
 
-  const uploadStudentDocument = async (studentId, { templateId, title, fileName, fileSize = '450 KB', studentSignatureDataUrl, fileDataUrl = null }) => {
-    const student = campusStudents.find((candidate) => candidate.id === studentId)
-      || (currentUser?.id === studentId ? currentUser : null);
-    if (!student) {
-      showToast('Your student account could not be found. Please sign in again.', 'error');
-      return;
-    }
-    const newDocId = `doc-${studentId}-${Date.now()}`;
-    const newDoc = {
-      id: newDocId,
-      templateId,
-      title,
-      fileName,
-      fileSize,
-      fileDataUrl,
-      submittedAt: new Date().toISOString(),
-      studentSigned: true,
-      studentSignature: studentSignatureDataUrl,
-      studentSignedAt: new Date().toISOString(),
-      supervisorSigned: false,
-      supervisorSignature: null,
-      supervisorSignedAt: null,
-      inchargeSigned: false,
-      inchargeSignature: null,
-      inchargeSignedAt: null,
-      hodSigned: false,
-      hodSignature: null,
-      hodSignedAt: null,
-      feedback: 'Document submitted by student with digital canvas signature.'
-    };
-    const updatedDocs = [...(student.documents || []), newDoc];
-    const updatedStudent = {
-      ...student,
-      documents: updatedDocs,
-      status: getStudentOverallStatus(updatedDocs, student.campusId),
-    };
-    updateStudentLocally(updatedStudent);
-    showToast('Internship document uploaded & signed successfully! Forwarded to Faculty Supervisor.');
+  const signDocument = (studentId, docId, _role, signature, note = '') =>
+    change(studentId, 'approve', async () => ({ docId, signature: await uploadAsset('signature', signature), note }), 'Approval saved.');
 
-    persistStudentFields(updatedStudent, {
-      documents: updatedDocs,
-      status: updatedStudent.status,
-    }).catch((err) => {
-      console.warn('Notice while saving student document:', err);
-    });
-  };
-
-  const deleteStudentDocument = async (studentId, docId) => {
-    const student = campusStudents.find((candidate) => candidate.id === studentId)
-      || (currentUser?.id === studentId ? currentUser : null);
-    const removed = (student?.documents || []).find((doc) => doc.id === docId);
-    if (!removed) return;
-
-    if (removed.inchargeSigned || removed.hodSigned) {
-      showToast('This document is already approved by the Incharge or HOD and cannot be deleted.');
-      return;
-    }
-
-    const updatedDocs = student.documents.filter((doc) => doc.id !== docId);
-    const updatedStudent = {
-      ...student,
-      documents: updatedDocs,
-      status: getStudentOverallStatus(updatedDocs, student.campusId),
-    };
-    updateStudentLocally(updatedStudent);
-    deleteDocumentBlobs(removed).catch(() => { });
-    showToast(`Document "${removed.title}" deleted from your submissions.`);
-
-    persistStudentFields(updatedStudent, {
-      documents: updatedDocs,
-      status: updatedStudent.status,
-    }).catch((err) => {
-      console.warn('Notice while deleting student document:', err);
-    });
-  };
-
-  const signDocument = async (studentId, docId, signerRole, signatureDataUrl, note = '') => {
-    const student = campusStudents.find((candidate) => candidate.id === studentId)
-      || (currentUser?.id === studentId ? currentUser : null);
-    if (!student) {
-      showToast('Student account could not be found.', 'error');
-      return;
-    }
-    const now = new Date().toISOString();
-    const updatedDocs = (student.documents || []).map((doc) => {
-      if (doc.id !== docId) return doc;
-      const updatedDoc = {
-        ...doc,
-        [`${signerRole}Signed`]: true,
-        [`${signerRole}Signature`]: signatureDataUrl,
-        [`${signerRole}SignedAt`]: now,
-      };
-      if (signerRole === 'supervisor') {
-        updatedDoc.feedback = note || 'Approved and endorsed by Faculty Supervisor.';
-      } else if (signerRole === 'incharge') {
-        updatedDoc.inchargeSignerId = currentUser?.id || null;
-        updatedDoc.feedback = note || 'Vetted and stamped by Internship Incharge.';
-      } else if (signerRole === 'hod') {
-        updatedDoc.hodSignerId = currentUser?.id || null;
-        updatedDoc.feedback = note || 'Departmental approval granted for this document. Remaining internship files must also be completed before 3 credits are awarded.';
-      }
-      return updatedDoc;
-    });
-    const updatedStudent = {
-      ...student,
-      documents: updatedDocs,
-      status: getStudentOverallStatus(updatedDocs, student.campusId),
-    };
-    updateStudentLocally(updatedStudent);
-    showToast(`Signature endorsed as ${signerRole.toUpperCase()} successfully!`);
-
-    persistStudentFields(updatedStudent, {
-      documents: updatedDocs,
-      status: updatedStudent.status,
-    }).catch((err) => {
-      console.warn('Notice while saving document signature:', err);
-    });
-  };
+  const returnDocument = (studentId, docId, note) =>
+    change(studentId, 'return', () => ({ docId, note }), 'Correction requested.');
 
   const addTemplate = async (templateData) => {
     const newTpl = {
-      id: `tpl-${Date.now()}`,
+      id: crypto.randomUUID(),
       campusId: currentUser?.campusId || selectedCampus,
       code: templateData.code || `CUI-INT-FORM-0${campusTemplates.length + 1}`,
       title: templateData.title,
@@ -1532,27 +722,13 @@ export const PortalProvider = ({ children }) => {
       fileDataUrl: templateData.fileDataUrl || null,
       updatedDate: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
       uploadedBy: currentUser?.name || 'Internship Incharge Office',
-      requiredSignatures: templateData.requiredSignatures || ['student', 'supervisor', 'incharge'],
+      requiredSignatures: signatures,
     };
-
-    setTemplates((prev) => [newTpl, ...prev]);
-    showToast(`New official template "${newTpl.title}" published to portal.`);
-
-    saveTemplateToFirestore(newTpl).catch((err) => {
-      console.warn('Notice while saving template to Firebase:', err);
-    });
+    return run(() => saveTemplateToFirestore(newTpl), 'Template published.');
   };
 
-  const deleteTemplate = async (templateId) => {
-    const removed = templates.find((t) => t.id === templateId);
-    if (!removed) return;
-    setTemplates((prev) => prev.filter((t) => t.id !== templateId));
-    deleteTemplateBlobs(removed).catch(() => { });
-    deleteTemplateFromFirestore(removed).catch((err) => {
-      console.warn('Notice while deleting template from Firebase:', err);
-    });
-    showToast(`Official template "${removed.title}" deleted from the repository.`);
-  };
+  const deleteTemplate = templateId => run(() =>
+    deleteTemplateFromFirestore(templates.find(t => t.id === templateId)), 'Template removed.');
 
   const getSupervisorForStudent = (student) => {
     if (!student || (!student.assignedSupervisorId && !student.assignedSupervisorUid)) return null;
@@ -1570,50 +746,9 @@ export const PortalProvider = ({ children }) => {
     return getStudentOverallStatus(Array.isArray(student.documents) ? student.documents : [], student.campusId);
   };
 
-  const sendReminder = async (studentId, message) => {
-    const student = campusStudents.find((candidate) => candidate.id === studentId);
-    if (!student) return;
-    const notification = {
-      id: `ntf-${Date.now()}`,
-      fromId: currentUser?.id,
-      fromName: currentUser?.name || 'Faculty Supervisor',
-      fromRole: currentUser?.role || 'supervisor',
-      message: message || `Please submit your internship documents. Reminder from ${currentUser?.name || 'your supervisor'}.`,
-      createdAt: new Date().toISOString(),
-      read: false,
-    };
-    const updatedStudent = {
-      ...student,
-      notifications: [notification, ...(student.notifications || [])],
-    };
-    try {
-      await persistStudentFields(updatedStudent, { notifications: updatedStudent.notifications });
-    } catch (err) {
-      console.error('Failed to save student reminder to Firebase:', err);
-      showToast(`Could not save the reminder: ${formatFirebaseError(err)}`, 'error');
-      return;
-    }
-    updateStudentLocally(updatedStudent);
-    showToast(`Reminder delivered to ${student.name} (${student.regNo}).`);
-  };
-
-  const markNotificationsRead = async (studentId) => {
-    const student = campusStudents.find((candidate) => candidate.id === studentId)
-      || (currentUser?.id === studentId ? currentUser : null);
-    if (!student) return;
-    const updatedStudent = {
-      ...student,
-      notifications: (student.notifications || []).map((notification) => ({ ...notification, read: true })),
-    };
-    try {
-      await persistStudentFields(updatedStudent, { notifications: updatedStudent.notifications });
-    } catch (err) {
-      console.error('Failed to update student notifications in Firebase:', err);
-      showToast(`Could not update notifications: ${formatFirebaseError(err)}`, 'error');
-      return;
-    }
-    updateStudentLocally(updatedStudent);
-  };
+  const sendReminder = (studentId, message) => change(studentId, 'remind',
+    () => ({ message: message || 'Please submit your internship documents.' }), 'Reminder sent.');
+  const markNotificationsRead = studentId => change(studentId, 'read', () => ({}));
 
   const getFilteredStudents = (forSupervisorId = null) => {
     return campusStudents.filter((student) => {
@@ -1644,8 +779,8 @@ export const PortalProvider = ({ children }) => {
 
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const matchName = student.name.toLowerCase().includes(q);
-        const matchReg = student.regNo.toLowerCase().includes(q);
+        const matchName = (student.name || '').toLowerCase().includes(q);
+        const matchReg = (student.regNo || '').toLowerCase().includes(q);
         const matchCompany = (student.internshipCompany || '').toLowerCase().includes(q);
         const sup = getSupervisorForStudent(student);
         const matchSupervisor = sup ? sup.name.toLowerCase().includes(q) : false;
@@ -1678,7 +813,6 @@ export const PortalProvider = ({ children }) => {
         setSelectedCampus,
         campuses: CAMPUSES,
         currentUser,
-        setCurrentUser,
         supervisors: currentUser ? (campusSupervisors.length > 0 ? campusSupervisors : inchargeRoster.supervisors) : [],
         students: campusStudents,
         inchargeRosterLoading,
@@ -1694,14 +828,13 @@ export const PortalProvider = ({ children }) => {
         logout,
         requestPasswordReset,
         resendEmailVerification,
-        resetPassword,
         updateUserProfile,
-        switchRole,
         assignSupervisor,
         uploadStudentDocument,
         deleteStudentDocument,
         updateUserAvatar,
         signDocument,
+        returnDocument,
         addTemplate,
         deleteTemplate,
         downloadTemplateFile,

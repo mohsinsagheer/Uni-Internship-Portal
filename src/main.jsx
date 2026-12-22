@@ -1,3 +1,4 @@
+import ErrorBoundary from './components/common/ErrorBoundary';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
@@ -6,8 +7,10 @@ import { PortalProvider } from './context/PortalContext';
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <PortalProvider>
-      <App />
-    </PortalProvider>
+    <ErrorBoundary>
+      <PortalProvider>
+        <App />
+      </PortalProvider>
+    </ErrorBoundary>
   </StrictMode>,
 );

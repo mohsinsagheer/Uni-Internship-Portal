@@ -21,7 +21,6 @@ export default function StudentFilterBar({ showSupervisorSelect = true }) {
     selectedSupervisorFilter,
     setSelectedSupervisorFilter,
     supervisors,
-    stats
   } = usePortal();
 
   const filterOptions = [

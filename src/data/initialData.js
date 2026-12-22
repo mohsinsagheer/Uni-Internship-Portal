@@ -18,49 +18,8 @@ export const DEPARTMENTS = [
   'Department of Mathematics',
 ];
 
-export const INITIAL_SUPERVISORS = [];
-
-export const INITIAL_INCHARGE = {
-  id: 'inc-1',
-  regNo: 'INC-CS-002',
-  name: 'Dr. Usama Nadeem',
-  email: 'usama.nadeem@comsats.edu.pk',
-  designation: 'Convener & Internship Incharge',
-  department: 'Department of Computer Science',
-  office: 'Placement & Internship Cell, Student Service Centre',
-  phone: '+92 51 90495999',
-  signature: null,
-  campusId: 'isb',
-  avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=160&q=80',
-};
-
-export const INITIAL_INCHARGES = [INITIAL_INCHARGE];
-
-export const INITIAL_HOD = {
-  id: 'hod-1',
-  regNo: 'HOD-CS-001',
-  name: 'Prof. Dr. Majid Iqbal Khan',
-  email: 'majid.iqbal@comsats.edu.pk',
-  designation: 'Head of Department / Chairperson',
-  department: 'Department of Computer Science',
-  office: 'HoD Secretariat, 3rd Floor, Faculty Block',
-  phone: '+92 51 90495001',
-  signature: null,
-  campusId: 'isb',
-  avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=160&q=80',
-};
-
-export const INITIAL_HODS = [INITIAL_HOD];
-
-export const OFFICIAL_TEMPLATES = [];
-
-export const INITIAL_STUDENTS = [];
-
 export const NOTICES = [
   '⚡ Internship Directive: Mandatory at least 6 weeks consecutive tenure required for official 3-credit academic award.',
   '⚡ Internship Directive: Faculty supervisor validates weekly progress logs prior to incharge endorsement and HOD final clearance.',
   '⚡ Internship Directive: Review & adhere to HEC & Institutional guidelines before corporate reporting.',
-  'Fall 2026 Internship Submission Deadline: All clearance dossiers must be signed before 30th September 2026.',
-  'Career Opportunity: Industry placement and internship interviews for Fall 2026 currently scheduling at Student Service Centre.',
-  'Campus Access Alert: Main academic entry permitted through Gate 1 & Gate 2 only. Gate 3 remains closed.',
 ];

@@ -6,11 +6,14 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "lint": "oxlint src",
-    "preview": "vite preview"
+    "lint": "oxlint --deny-warnings -D no-undef src functions/*.js tests",
+    "preview": "vite preview",
+    "test": "node --test tests/workflow.test.js",
+    "test:rules": "node --test tests/rules.test.js"
   },
   "dependencies": {
     "canvas-confetti": "^1.9.4",
+    "dompurify": "^3.5.2",
     "firebase": "^12.19.0",
     "lucide-react": "^1.46.0",
     "mammoth": "^1.12.3",
@@ -18,6 +21,7 @@
     "react-dom": "^19.2.8"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",

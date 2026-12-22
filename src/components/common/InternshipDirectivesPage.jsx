@@ -2,12 +2,10 @@ import React from 'react';
 import {
   BookOpen,
   CheckCircle2,
-  AlertTriangle,
   Clock,
   ShieldCheck,
   FileText,
   UserCheck,
-  Building2,
   Award,
   ArrowLeft,
   PhoneCall,

@@ -95,12 +95,12 @@ export default function InchargeDashboard({ activeTab = 'dashboard', setActiveTa
     setSavedProfile(updated);
   }, [currentUser]);
 
-  const handleSaveProfile = () => {
+  const handleSaveProfile = async () => {
     if (profileDraft.email && !isValidOfficialEmailForRole(profileDraft.email, 'incharge')) {
       showToast('Official employee email must follow first-name.second-name@comsats.edu.pk', 'error');
       return;
     }
-    updateUserProfile({
+    if (!await updateUserProfile({
       name: profileDraft.name || null,
       designation: profileDraft.designation || null,
       department: profileDraft.department || null,
@@ -108,7 +108,7 @@ export default function InchargeDashboard({ activeTab = 'dashboard', setActiveTa
       officialEmail: profileDraft.email || null,
       phone: profileDraft.phone || null,
       office: profileDraft.office || null,
-    });
+    })) return;
     setSavedProfile({ ...profileDraft });
     setEditingProfile(false);
   };
@@ -135,8 +135,8 @@ export default function InchargeDashboard({ activeTab = 'dashboard', setActiveTa
 
     if (newTemplateFile) {
       const reader = new FileReader();
-      reader.onload = () => {
-        addTemplate({
+      reader.onload = async () => {
+        const saved = await addTemplate({
           code: newTemplateCode.trim() || `CUI-INT-FORM-0${templates.length + 1}`,
           title: newTemplateTitle.trim(),
           category: newTemplateCategory,
@@ -145,8 +145,9 @@ export default function InchargeDashboard({ activeTab = 'dashboard', setActiveTa
           fileName: newTemplateFile.name,
           fileType: newTemplateFile.type || 'application/octet-stream',
           fileDataUrl: reader.result,
-          requiredSignatures: ['student', 'supervisor', 'incharge'],
+          requiredSignatures: ['student', 'supervisor', 'incharge', 'hod'],
         });
+        if (!saved) return;
         setShowAddTemplateModal(false);
         setNewTemplateCode('');
         setNewTemplateTitle('');
@@ -155,22 +156,7 @@ export default function InchargeDashboard({ activeTab = 'dashboard', setActiveTa
       };
       reader.readAsDataURL(newTemplateFile);
     } else {
-      addTemplate({
-        code: newTemplateCode.trim() || `CUI-INT-FORM-0${templates.length + 1}`,
-        title: newTemplateTitle.trim(),
-        category: newTemplateCategory,
-        description: newTemplateDescription.trim() || 'Official document issued by the Internship Incharge Office.',
-        fileSize: '350 KB',
-        fileName: `${(newTemplateCode.trim() || 'CUI-FORM')}.pdf`,
-        fileType: 'application/pdf',
-        fileDataUrl: null,
-        requiredSignatures: ['student', 'supervisor', 'incharge'],
-      });
-      setShowAddTemplateModal(false);
-      setNewTemplateCode('');
-      setNewTemplateTitle('');
-      setNewTemplateDescription('');
-      setNewTemplateFile(null);
+      showToast('Attach the official template file before publishing.', 'error');
     }
   };
 
@@ -554,7 +540,7 @@ export default function InchargeDashboard({ activeTab = 'dashboard', setActiveTa
                     const supervisor = getSupervisorForStudent(student);
                     const hasDocs = student.documents && student.documents.length > 0;
                     const primaryDoc = student.documents?.[0];
-                    const canSign = primaryDoc && primaryDoc.studentSigned && primaryDoc.supervisorSigned && !primaryDoc.inchargeSigned;
+                    const canSign = primaryDoc && primaryDoc.studentSigned && !primaryDoc.returned && primaryDoc.supervisorSigned && !primaryDoc.inchargeSigned;
                     const status = getStatusConfig(student);
                     return (
                       <tr key={student.id} className="hover:bg-amber-50/30 transition-colors">
@@ -595,7 +581,7 @@ export default function InchargeDashboard({ activeTab = 'dashboard', setActiveTa
                             {canSign && (
                               <button
                                 onClick={() => onOpenSignatureModal('incharge', student, primaryDoc,
-                                  (sigUrl, note) => { signDocument(student.id, primaryDoc.id, 'incharge', sigUrl, note); })}
+                                  (sigUrl, note) => { return signDocument(student.id, primaryDoc.id, 'incharge', sigUrl, note); })}
                                 className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-white flex items-center gap-1.5 shadow transition-all hover:opacity-90"
                                 style={{ background: 'linear-gradient(135deg,#b45309,#d97706)' }}>
                                 <Stamp className="w-3.5 h-3.5" /> Affix Stamp
@@ -728,12 +714,12 @@ export default function InchargeDashboard({ activeTab = 'dashboard', setActiveTa
                   onClick={async () => {
                     setIsDeletingStudent(true);
                     try {
-                      await deleteAccount(
+                      const result = await deleteAccount(
                         studentToDelete.id,
                         studentToDelete.firebaseUid,
                         studentToDelete.personalEmail || studentToDelete.email
                       );
-                      setStudentToDelete(null);
+                      if (result.success) setStudentToDelete(null);
                     } finally {
                       setIsDeletingStudent(false);
                     }
@@ -841,7 +827,7 @@ export default function InchargeDashboard({ activeTab = 'dashboard', setActiveTa
     const signQueue = filteredStudents
       .map((student) => ({
         ...student,
-        pendingDocs: (student.documents || []).filter((doc) => doc.supervisorSigned && !doc.inchargeSigned),
+        pendingDocs: (student.documents || []).filter((doc) => !doc.returned && doc.supervisorSigned && !doc.inchargeSigned),
       }))
       .filter((student) => student.pendingDocs.length > 0);
 
@@ -904,7 +890,7 @@ export default function InchargeDashboard({ activeTab = 'dashboard', setActiveTa
                         </span>
                         {primaryDoc && (
                           <button onClick={() => onOpenSignatureModal('incharge', student, primaryDoc,
-                            (sigUrl, note) => { signDocument(student.id, primaryDoc.id, 'incharge', sigUrl, note); })}
+                            (sigUrl, note) => { return signDocument(student.id, primaryDoc.id, 'incharge', sigUrl, note); })}
                             className="px-3 py-1.5 rounded-lg text-xs font-bold text-white flex items-center gap-1.5 shadow transition-all hover:opacity-90"
                             style={{ background: 'linear-gradient(135deg,#b45309,#d97706)' }}>
                             <Stamp className="w-3.5 h-3.5" /> Affix Stamp
@@ -924,7 +910,7 @@ export default function InchargeDashboard({ activeTab = 'dashboard', setActiveTa
                           <div key={doc.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border border-slate-200 rounded-lg bg-amber-50 px-3 py-2">
                             <span><span className="font-semibold text-slate-700">Document:</span> {doc.title} ({doc.fileName})</span>
                             <button
-                              onClick={() => onOpenSignatureModal('incharge', student, doc, (sigUrl, note) => { signDocument(student.id, doc.id, 'incharge', sigUrl, note); })}
+                              onClick={() => onOpenSignatureModal('incharge', student, doc, (sigUrl, note) => { return signDocument(student.id, doc.id, 'incharge', sigUrl, note); })}
                               className="px-3 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold"
                             >
                               Stamp This Document
@@ -1015,7 +1001,7 @@ export default function InchargeDashboard({ activeTab = 'dashboard', setActiveTa
                   <label className="block font-semibold text-slate-700 mb-1.5">Select Document Template File (PDF/DOC/DOCX)</label>
                   <input
                     type="file"
-                    accept=".pdf,.doc,.docx,.xlsx,.xls,.png,.jpg,.jpeg"
+                    accept=".pdf,.docx,.png,.jpg,.jpeg,.webp"
                     onChange={(e) => {
                       if (e.target.files && e.target.files[0]) {
                         const file = e.target.files[0];

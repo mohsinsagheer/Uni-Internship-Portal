@@ -1,3 +1,4 @@
+import { usePortalTab } from './hooks/usePortalTab';
 import React, { useState, useEffect, useCallback, lazy, Suspense, memo } from 'react';
 import Header from './components/layout/Header';
 import NewsTicker from './components/layout/NewsTicker';
@@ -17,21 +18,6 @@ const StudentDashboard = lazy(loadStudentDashboard);
 const FacultyDashboard = lazy(loadFacultyDashboard);
 const InchargeDashboard = lazy(loadInchargeDashboard);
 const HodDashboard = lazy(loadHodDashboard);
-
-// Prefetch dashboard code chunks in the background so dashboard renders immediately upon login/signup
-if (typeof window !== 'undefined') {
-  const prefetchDashboards = () => {
-    loadStudentDashboard();
-    loadFacultyDashboard();
-    loadInchargeDashboard();
-    loadHodDashboard();
-  };
-  if ('requestIdleCallback' in window) {
-    window.requestIdleCallback(prefetchDashboards, { timeout: 1500 });
-  } else {
-    setTimeout(prefetchDashboards, 200);
-  }
-}
 
 // Modals that are rarely needed: lazy-loaded on demand
 const SignatureModal = lazy(() => import('./components/common/SignatureModal'));
@@ -54,7 +40,7 @@ const Toast = memo(function Toast({ toastMessage }) {
   if (!toastMessage) return null;
   return (
     <div
-      className="fixed top-4 right-4 z-[60] animate-fade-in"
+      className="fixed top-4 right-4 z-[80] animate-fade-in"
       role="status"
       aria-live="polite"
       aria-atomic="true"
@@ -83,6 +69,8 @@ const Toast = memo(function Toast({ toastMessage }) {
 export default function App() {
   const {
     currentUser,
+    signDocument,
+    returnDocument,
     signatureModalConfig,
     setSignatureModalConfig,
     viewingDocument,
@@ -90,7 +78,7 @@ export default function App() {
     toastMessage,
   } = usePortal();
 
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTab] = usePortalTab(currentUser?.role);
   const [authModalOpen, setAuthModalOpen] = useState(!currentUser);
 
   const prevUserRef = React.useRef(currentUser);
@@ -100,9 +88,8 @@ export default function App() {
     const isLoggedIn = !!currentUser;
     prevUserRef.current = currentUser;
 
-    if (isLoggedIn) {
+    if (isLoggedIn && !wasLoggedIn) {
       setAuthModalOpen(false);
-      setActiveTab('dashboard');
     } else if (wasLoggedIn && !isLoggedIn) {
       setAuthModalOpen(true);
     }
@@ -124,12 +111,15 @@ export default function App() {
     setSignatureModalConfig(null);
   }, [setSignatureModalConfig]);
 
-  const handleSaveSignature = useCallback((signatureDataUrl, note = '') => {
-    if (signatureModalConfig?.onSigned) {
-      signatureModalConfig.onSigned(signatureDataUrl, note);
-    }
-    setSignatureModalConfig(null);
-  }, [signatureModalConfig, setSignatureModalConfig]);
+  const handleSaveSignature = useCallback(async (signature, note) => {
+    const config = signatureModalConfig;
+    const saved = signature
+      ? config.onSigned ? await config.onSigned(signature, note)
+        : await signDocument(config.targetStudent.id, config.targetDoc.id, config.signerRole, signature, note)
+      : await returnDocument(config.targetStudent.id, config.targetDoc.id, note);
+    if (saved) setSignatureModalConfig(previous => previous === config ? null : previous);
+    return saved;
+  }, [signatureModalConfig, setSignatureModalConfig, signDocument, returnDocument]);
 
   const handleOpenDocumentViewer = useCallback((student, doc) => {
     setViewingDocument({ isOpen: true, student, doc });

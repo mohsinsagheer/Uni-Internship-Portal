@@ -90,20 +90,20 @@ export default function FacultyDashboard({ activeTab = 'dashboard', setActiveTab
     setSavedProfile(updated);
   }, [currentUser, editingProfile]);
 
-  const handleSaveProfile = () => {
+  const handleSaveProfile = async () => {
     const officialEmail = profileDraft.officialEmail.trim();
     if (officialEmail && !isValidOfficialEmailForRole(officialEmail, 'supervisor')) {
       showToast('Official employee email must follow first-name.second-name@comsats.edu.pk', 'error');
       return;
     }
-    updateUserProfile({
+    if (!await updateUserProfile({
       name: profileDraft.name || null,
       designation: profileDraft.designation || null,
       department: profileDraft.department || null,
       officialEmail: officialEmail || null,
       phone: profileDraft.phone || null,
       office: profileDraft.office || null,
-    });
+    })) return;
     setSavedProfile({ ...profileDraft, officialEmail });
     setEditingProfile(false);
   };
@@ -407,7 +407,7 @@ export default function FacultyDashboard({ activeTab = 'dashboard', setActiveTab
     const signQueue = supervisedStudents
       .map((student) => ({
         ...student,
-        pendingDocs: (student.documents || []).filter((doc) => doc.studentSigned && !doc.supervisorSigned),
+        pendingDocs: (student.documents || []).filter((doc) => !doc.returned && doc.studentSigned && !doc.supervisorSigned),
       }))
       .filter((student) => student.pendingDocs.length > 0);
 
@@ -501,7 +501,7 @@ function StudentRoster({ students, onOpenSignatureModal, onOpenDocumentViewer, g
           {students.map((student) => {
             const hasDocs = student.documents && student.documents.length > 0;
             const allDocs = student.documents || [];
-            const pendingDocs = student.pendingDocs || allDocs.filter((d) => d.studentSigned && !d.supervisorSigned);
+            const pendingDocs = student.pendingDocs || allDocs.filter((d) => !d.returned && d.studentSigned && !d.supervisorSigned);
             const primaryDoc = allDocs[0];
             const status = getStatusBadge(student);
             const activeDoc = pendingDocs[0] || primaryDoc;
@@ -539,7 +539,7 @@ function StudentRoster({ students, onOpenSignatureModal, onOpenDocumentViewer, g
                     )}
                     {student.status === 'pending_supervisor' && activeDoc && (
                       <button onClick={() => onOpenSignatureModal('supervisor', student, activeDoc,
-                        (sigUrl, note) => { signDocument(student.id, activeDoc.id, 'supervisor', sigUrl, note); })}
+                        (sigUrl, note) => { return signDocument(student.id, activeDoc.id, 'supervisor', sigUrl, note); })}
                         className="px-3 py-1.5 rounded-lg text-xs font-bold text-white flex items-center gap-1.5 shadow transition-all hover:opacity-90"
                         style={{ background: 'linear-gradient(135deg,#0369a1,#0284c7)' }}>
                         <PenTool className="w-3.5 h-3.5" /> Sign / Endorse
@@ -550,7 +550,7 @@ function StudentRoster({ students, onOpenSignatureModal, onOpenDocumentViewer, g
                 {hasDocs && (
                   <div className="mt-3 pt-3 border-t border-slate-100 text-[11px] text-slate-500 space-y-2">
                     {allDocs.map((doc) => {
-                      const docIsPending = doc.studentSigned && !doc.supervisorSigned;
+                      const docIsPending = !doc.returned && doc.studentSigned && !doc.supervisorSigned;
 
                       return (
                         <div key={doc.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border border-slate-200 rounded-lg bg-slate-50 px-3 py-2">
@@ -566,7 +566,7 @@ function StudentRoster({ students, onOpenSignatureModal, onOpenDocumentViewer, g
 
                             {docIsPending ? (
                               <button
-                                onClick={() => onOpenSignatureModal('supervisor', student, doc, (sigUrl, note) => { signDocument(student.id, doc.id, 'supervisor', sigUrl, note); })}
+                                onClick={() => onOpenSignatureModal('supervisor', student, doc, (sigUrl, note) => { return signDocument(student.id, doc.id, 'supervisor', sigUrl, note); })}
                                 className="px-3 py-1 rounded-md bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold"
                               >
                                 Sign This Document

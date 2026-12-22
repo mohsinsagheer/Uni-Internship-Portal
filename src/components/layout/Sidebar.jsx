@@ -3,7 +3,6 @@ import {
   LayoutDashboard,
   Users,
   FolderOpen,
-  Clock,
   UserPlus,
   ShieldCheck,
   ChevronRight,

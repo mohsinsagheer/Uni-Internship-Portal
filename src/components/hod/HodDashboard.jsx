@@ -132,12 +132,12 @@ export default function HodDashboard({ activeTab = 'dashboard', setActiveTab, on
     setSavedProfile(updated);
   }, [currentUser]);
 
-  const handleSaveProfile = () => {
+  const handleSaveProfile = async () => {
     if (profileDraft.email && !isValidOfficialEmailForRole(profileDraft.email, 'hod')) {
       showToast('Official employee email must follow first-name.second-name@comsats.edu.pk', 'error');
       return;
     }
-    updateUserProfile({
+    if (!await updateUserProfile({
       name: profileDraft.name || null,
       designation: profileDraft.designation || null,
       department: profileDraft.department || null,
@@ -145,7 +145,7 @@ export default function HodDashboard({ activeTab = 'dashboard', setActiveTab, on
       officialEmail: profileDraft.email || null,
       phone: profileDraft.phone || null,
       office: profileDraft.office || null,
-    });
+    })) return;
     setSavedProfile({ ...profileDraft });
     setEditingProfile(false);
   };
@@ -180,7 +180,7 @@ export default function HodDashboard({ activeTab = 'dashboard', setActiveTab, on
       pendingIncharge: deptStudents.filter((s) => s.status === 'pending_incharge').length,
       pendingHod: deptStudents.filter((s) => {
         if (s.status === 'pending_hod') return true;
-        return (s.documents || []).some((doc) => doc.inchargeSigned && !doc.hodSigned);
+        return (s.documents || []).some((doc) => !doc.returned && doc.inchargeSigned && !doc.hodSigned);
       }).length,
       completed: deptStudents.filter((s) => isStudentFullyCleared(s)).length,
     };
@@ -208,9 +208,11 @@ export default function HodDashboard({ activeTab = 'dashboard', setActiveTab, on
 
   // ── HOD clearance ──
   const handleHodApprove = (student, doc) => {
-    onOpenSignatureModal('hod', student, doc, (signatureUrl, note) => {
-      signDocument(student.id, doc.id, 'hod', signatureUrl, note);
-      try { confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } }); } catch (_) {}
+    onOpenSignatureModal('hod', student, doc, async (signatureUrl, note) => {
+      const saved = await signDocument(student.id, doc.id, 'hod', signatureUrl, note);
+      if (!saved) return false;
+      try { confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } }); } catch {}
+      return true;
     });
   };
 
@@ -715,7 +717,7 @@ export default function HodDashboard({ activeTab = 'dashboard', setActiveTab, on
   if (activeTab === 'department_students') {
     const clearanceStudents = filteredDeptStudents.map((student) => ({
       ...student,
-      pendingDocs: (student.documents || []).filter((doc) => doc.inchargeSigned && !doc.hodSigned),
+      pendingDocs: (student.documents || []).filter((doc) => !doc.returned && doc.inchargeSigned && !doc.hodSigned),
     }));
 
     return (
@@ -841,7 +843,7 @@ export default function HodDashboard({ activeTab = 'dashboard', setActiveTab, on
                           {status.label}
                         </span>
 
-                        {(student.status === 'pending_hod' || (primaryDoc && !primaryDoc.hodSigned && primaryDoc.inchargeSigned)) && primaryDoc && (
+                        {(student.status === 'pending_hod' || (primaryDoc && !primaryDoc.returned && !primaryDoc.hodSigned && primaryDoc.inchargeSigned)) && primaryDoc && (
                           <button
                             onClick={() => handleHodApprove(student, primaryDoc)}
                             className="px-3 py-1.5 rounded-lg text-xs font-bold text-white flex items-center gap-1.5 shadow transition-all hover:opacity-90"

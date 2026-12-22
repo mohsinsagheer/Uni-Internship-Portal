@@ -31,7 +31,7 @@ export default function AuthModal({ isOpen, onClose }) {
     login,
     signup,
     requestPasswordReset,
-    resetPassword,
+
     resendEmailVerification,
     deleteAccount,
     campuses,
@@ -66,10 +66,6 @@ export default function AuthModal({ isOpen, onClose }) {
   // Forgot password fields
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotData, setForgotData] = useState(null); // { resetLink, email, user }
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmNewPassword, setConfirmNewPassword] = useState('');
-  const [showNewPassword, setShowNewPassword] = useState(false);
-
   // Countdown timer for resend verification cooldown
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -105,7 +101,7 @@ export default function AuthModal({ isOpen, onClose }) {
       );
       if (res.success) {
         setShowDeleteConfirm(false);
-        setActiveTab('signup');
+        switchTab('signup');
       } else {
         setError(res.error || 'Failed to delete account.');
       }
@@ -126,6 +122,7 @@ export default function AuthModal({ isOpen, onClose }) {
       setPersonalEmail(verificationEmail);
     }
     setIsSubmitting(false);
+    if (nextTab === 'signup') setRole('student');
     setActiveTab(nextTab);
   };
 
@@ -196,8 +193,8 @@ export default function AuthModal({ isOpen, onClose }) {
       return;
     }
 
-    if (signupPassword.length < 4) {
-      setError('Password must be at least 4 characters long.');
+    if (signupPassword.length < 6) {
+      setError('Password must be at least 6 characters long.');
       return;
     }
 
@@ -325,30 +322,6 @@ export default function AuthModal({ isOpen, onClose }) {
     }
   };
 
-  const handleResetPasswordSubmit = async (e) => {
-    e.preventDefault();
-    setError('');
-
-    if (!newPassword || newPassword.length < 4) {
-      setError('New password must be at least 4 characters long.');
-      return;
-    }
-
-    if (newPassword !== confirmNewPassword) {
-      setError('Passwords do not match. Please confirm correctly.');
-      return;
-    }
-
-    const emailToReset = forgotData?.email || forgotEmail;
-    const tokenToUse = forgotData?.resetToken || '';
-    const result = await resetPassword(emailToReset, newPassword, tokenToUse);
-    if (result.success) {
-      onClose();
-    } else {
-      setError(result.error || 'Failed to update password.');
-    }
-  };
-
   const rolesList = [
     { id: 'student', label: 'Student', icon: GraduationCap },
     { id: 'supervisor', label: 'Supervisor', icon: Building2 },
@@ -440,7 +413,7 @@ export default function AuthModal({ isOpen, onClose }) {
             >
               Create Account
             </button>
-            {(activeTab === 'forgot' || activeTab === 'reset') && (
+            {(activeTab === 'forgot') && (
               <button
                 onClick={() => { }}
                 className="flex-1 py-3 text-center text-sm sm:text-base font-bold rounded-xl bg-[#c29b38] text-[#001530] shadow-md transition-all"
@@ -489,8 +462,9 @@ export default function AuthModal({ isOpen, onClose }) {
               <p className="block text-[10px] sm:text-[11px] font-bold text-slate-700 uppercase tracking-[0.16em] mb-2" id="role-group-label">
                 Select Your Official Designation
               </p>
+              {activeTab === 'signup' && <p className="text-xs mb-2 text-slate-600">Students can register here. Contact your department for a staff account.</p>}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2" role="group" aria-labelledby="role-group-label">
-                {rolesList.map((r) => {
+                {rolesList.filter(r => activeTab === 'login' || r.id === 'student').map((r) => {
                   const IconComponent = r.icon;
                   const isSelected = role === r.id;
                   return (
@@ -681,7 +655,7 @@ export default function AuthModal({ isOpen, onClose }) {
                       type={showSignupPassword ? 'text' : 'password'}
                       value={signupPassword}
                       onChange={(e) => setSignupPassword(e.target.value)}
-                      placeholder="Choose password (min 4 chars)"
+                      placeholder="Choose password (min 6 chars)"
                       className="w-full pl-10 pr-9 py-2.5 text-xs sm:text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#002147] text-slate-800 shadow-sm"
                     />
                     <button
@@ -876,89 +850,6 @@ export default function AuthModal({ isOpen, onClose }) {
           )}
 
           {/* ═════════ TAB 4: SET NEW PASSWORD ═════════ */}
-          {activeTab === 'reset' && (
-            <form onSubmit={handleResetPasswordSubmit} className="space-y-4 pt-1 animate-fade-in">
-              <div className="flex items-center gap-2 mb-1">
-                <button
-                  type="button"
-                  onClick={() => switchTab('forgot')}
-                  className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-600 hover:text-[#002147] transition-colors"
-                  title="Back"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                </button>
-                <div>
-                  <h4 className="font-serif font-black text-base text-[#002147] uppercase tracking-wide">
-                    Set New Account Password
-                  </h4>
-                  <p className="text-xs text-slate-500">
-                    Account:{' '}
-                    <span className="font-mono font-bold text-[#002147]">
-                      {forgotData?.email || forgotEmail}
-                    </span>
-                  </p>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] sm:text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  New Confidential Password:
-                </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type={showNewPassword ? 'text' : 'password'}
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Enter your new password (min 4 chars)"
-                    className="w-full pl-10 pr-10 py-2.5 text-xs sm:text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#002147] text-slate-800 shadow-sm"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowNewPassword(!showNewPassword)}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                  >
-                    {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] sm:text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  Confirm New Password:
-                </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type={showNewPassword ? 'text' : 'password'}
-                    value={confirmNewPassword}
-                    onChange={(e) => setConfirmNewPassword(e.target.value)}
-                    placeholder="Confirm your new password"
-                    className="w-full pl-10 pr-3 py-2.5 text-xs sm:text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#002147] text-slate-800 shadow-sm"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-3 bg-gradient-to-r from-[#002147] via-[#0a3264] to-[#002147] hover:from-[#001738] hover:to-[#06244a] text-white font-black text-xs sm:text-sm rounded-xl transition-all shadow-lg hover:shadow-xl flex items-center justify-center gap-2 border border-[#c29b38]/40 active:scale-[0.99]"
-              >
-                <KeyRound className="w-4 h-4 text-[#facc15]" />
-                <span>Update Password &amp; Sign In</span>
-              </button>
-
-              <div className="text-center pt-2">
-                <button
-                  type="button"
-                  onClick={() => switchTab('login')}
-                  className="text-xs font-bold text-slate-600 hover:text-[#002147] underline"
-                >
-                  Cancel and Return to Sign In
-                </button>
-              </div>
-            </form>
-          )}
-
           {/* ═════════ TAB 5: EMAIL VERIFICATION REQUIRED ═════════ */}
           {activeTab === 'verify' && (
             <div className="space-y-4 pt-1 animate-fade-in">

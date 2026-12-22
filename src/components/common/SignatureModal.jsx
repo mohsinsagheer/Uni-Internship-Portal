@@ -1,13 +1,10 @@
-import React, { useRef, useState, useEffect } from 'react';
+import { usePortal } from '../../context/PortalContext';
+import React, { useState, useEffect } from 'react';
 import {
-  PenTool,
   UploadCloud,
-  RotateCcw,
   CheckCircle2,
   X,
-  Lock,
   Stamp,
-  ShieldCheck,
   AlertCircle,
   FileSignature
 } from 'lucide-react';
@@ -20,13 +17,8 @@ export default function SignatureModal({
   documentTitle = 'Internship Document',
   onSaveSignature
 }) {
-  const canvasRef = useRef(null);
-  const [isDrawing, setIsDrawing] = useState(false);
-  const [strokeColor, setStrokeColor] = useState('#002147'); // Default CUI Navy
-  const [strokeWidth, setStrokeWidth] = useState(2.5);
-  const [canvasHasContent, setCanvasHasContent] = useState(false);
-  const [strokeHistory, setStrokeHistory] = useState([]);
-
+  const { currentUser } = usePortal();
+  const [saving, setSaving] = useState(false);
   // For faculty/incharge/hod upload
   const [signatureMode, setSignatureMode] = useState('generated'); // 'generated' or 'upload'
   const [uploadedImagePreview, setUploadedImagePreview] = useState(null);
@@ -47,116 +39,16 @@ export default function SignatureModal({
     setUploadedImagePreview(null);
   }, [isStudent, isOpen]);
 
-  // Canvas setup
-  useEffect(() => {
-    if (!isOpen || signatureMode !== 'draw') return;
-
-    const timer = setTimeout(() => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const ctx = canvas.getContext('2d');
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = strokeColor;
-      ctx.lineWidth = strokeWidth;
-
-      // Save initial blank state
-      setStrokeHistory([canvas.toDataURL()]);
-      setCanvasHasContent(false);
-    }, 100);
-
-    return () => clearTimeout(timer);
-  }, [isOpen, signatureMode]);
-
   if (!isOpen) return null;
-
-  // Drawing event handlers
-  const getCoordinates = (e) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return { x: 0, y: 0 };
-    const rect = canvas.getBoundingClientRect();
-    const clientX = e.clientX || (e.touches && e.touches[0] ? e.touches[0].clientX : 0);
-    const clientY = e.clientY || (e.touches && e.touches[0] ? e.touches[0].clientY : 0);
-    return {
-      x: clientX - rect.left,
-      y: clientY - rect.top
-    };
-  };
-
-  const startDrawing = (e) => {
-    e.preventDefault();
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    const { x, y } = getCoordinates(e);
-
-    ctx.strokeStyle = strokeColor;
-    ctx.lineWidth = strokeWidth;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    setIsDrawing(true);
-    setCanvasHasContent(true);
-  };
-
-  const draw = (e) => {
-    if (!isDrawing) return;
-    e.preventDefault();
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    const { x, y } = getCoordinates(e);
-
-    ctx.lineTo(x, y);
-    ctx.stroke();
-  };
-
-  const stopDrawing = (e) => {
-    if (!isDrawing) return;
-    e.preventDefault();
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    ctx.closePath();
-    setIsDrawing(false);
-
-    // Save snapshot for undo
-    setStrokeHistory((prev) => [...prev, canvas.toDataURL()]);
-  };
-
-  const clearCanvas = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    setCanvasHasContent(false);
-    setStrokeHistory([canvas.toDataURL()]);
-  };
-
-  const undoLastStroke = () => {
-    if (strokeHistory.length <= 1) {
-      clearCanvas();
-      return;
-    }
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    const newHistory = strokeHistory.slice(0, -1);
-    const previousState = newHistory[newHistory.length - 1];
-
-    const img = new Image();
-    img.src = previousState;
-    img.onload = () => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0);
-      setStrokeHistory(newHistory);
-      setCanvasHasContent(newHistory.length > 1);
-    };
-  };
 
   // Image file upload handler for faculty/incharge/hod
   const handleFileUpload = (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    if (!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 2097152) {
+      setValidationMessage('Choose a PNG, JPEG or WebP image up to 2 MB.');
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (event) => {
@@ -167,45 +59,36 @@ export default function SignatureModal({
     reader.readAsDataURL(file);
   };
 
-  // Pre-generated official digital stamp preset for all roles
-  const selectStaffPreset = (type) => {
-    let svgString = '';
-    const dateStr = new Date().toLocaleDateString('en-GB');
-    const studentDisplayName = (targetStudent?.name || 'Student')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-
-    if (isStudent) {
-      svgString = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="260" height="90"><rect width="256" height="86" x="2" y="2" rx="6" fill="%23ecfeff" stroke="%23006b6b" stroke-width="2"/><text x="128" y="25" font-family="Arial" font-size="10" font-weight="bold" fill="%2300334d" text-anchor="middle">STUDENT VERIFICATION STAMP</text><text x="128" y="46" font-family="Brush Script MT, cursive" font-size="24" fill="%23006b6b" text-anchor="middle">${studentDisplayName}</text><text x="128" y="66" font-family="Arial" font-size="9" fill="%235b7280" text-anchor="middle">Generated by CUI Portal | ${dateStr}</text></svg>`;
-    } else if (signerRole === 'supervisor') {
-      svgString = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="260" height="90"><rect width="256" height="86" x="2" y="2" rx="6" fill="%23f0f9ff" stroke="%230284c7" stroke-width="2" stroke-dasharray="4,2"/><text x="128" y="25" font-family="Arial" font-size="11" font-weight="bold" fill="%23002147" text-anchor="middle">FACULTY SUPERVISOR VERIFIED</text><text x="128" y="45" font-family="Brush Script MT, cursive" font-size="24" fill="%230369a1" text-anchor="middle">Dr. Zeeshan Ali</text><text x="128" y="65" font-family="Arial" font-size="9" fill="%2364748b" text-anchor="middle">Emp ID: CS-108 | Dept of CS</text><text x="128" y="78" font-family="Arial" font-size="9" fill="%230284c7" text-anchor="middle">Date: ${dateStr}</text></svg>`;
-    } else if (signerRole === 'incharge') {
-      svgString = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="260" height="90"><rect width="256" height="86" x="2" y="2" rx="6" fill="%23fffbeb" stroke="%23d97706" stroke-width="2"/><circle cx="35" cy="43" r="24" fill="none" stroke="%23d97706" stroke-width="2"/><text x="35" y="47" font-family="Arial" font-size="9" font-weight="bold" fill="%23d97706" text-anchor="middle">CUI</text><text x="145" y="25" font-family="Arial" font-size="11" font-weight="bold" fill="%2392400e" text-anchor="middle">INTERNSHIP INCHARGE CELL</text><text x="145" y="46" font-family="Brush Script MT, cursive" font-size="22" fill="%23b45309" text-anchor="middle">Dr. Usama Nadeem</text><text x="145" y="65" font-family="Arial" font-size="9" fill="%2378350f" text-anchor="middle">Official Placement &amp; Clearance</text><text x="145" y="78" font-family="Arial" font-size="9" fill="%23b45309" text-anchor="middle">Endorsed: ${dateStr}</text></svg>`;
-    } else if (signerRole === 'hod') {
-      svgString = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="260" height="90"><rect width="256" height="86" x="2" y="2" rx="6" fill="%23fdf2f8" stroke="%23be185d" stroke-width="2"/><text x="128" y="24" font-family="Arial" font-size="11" font-weight="bold" fill="%23831843" text-anchor="middle">HEAD OF DEPARTMENT (CS)</text><text x="128" y="46" font-family="Brush Script MT, cursive" font-size="24" fill="%239d174d" text-anchor="middle">Prof. Dr. Majid Iqbal</text><text x="128" y="65" font-family="Arial" font-size="9" fill="%23831843" text-anchor="middle">CUI Islamabad - Final Clearance</text><text x="128" y="78" font-family="Arial" font-size="9" fill="%23be185d" text-anchor="middle">3 Credit Hours Granted | ${dateStr}</text></svg>`;
-    }
-
-    setOfficialStampPreset(svgString);
-    setUploadedImagePreview(null);
+  const selectStaffPreset = () => {
+    const canvas = window.document.createElement('canvas');
+    canvas.width = 720;
+    canvas.height = 220;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, 720, 220);
+    ctx.strokeStyle = '#002147';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(6, 6, 708, 208);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#002147';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.fillText('CUI  ·  ' + currentUser.campusId.toUpperCase() + '  ·  ' + signerRole.toUpperCase(), 360, 56);
+    ctx.font = 'bold 42px serif';
+    ctx.fillText(currentUser.name, 360, 119, 650);
+    ctx.font = '23px sans-serif';
+    ctx.fillText([currentUser.regNo, new Date().toLocaleDateString('en-GB')].filter(Boolean).join('  ·  '), 360, 171, 650);
+    setOfficialStampPreset(canvas.toDataURL('image/png'));
     setShowGeneratedStampPreview(true);
-    setSignatureMode('generated');
   };
 
-  const toggleStampMode = () => {
-    if (signatureMode === 'generated') {
-      setUploadedImagePreview(null);
-      setOfficialStampPreset(null);
-      setShowGeneratedStampPreview(false);
-      setSignatureMode('upload');
-      return;
-    }
-
-    setSignatureMode('generated');
-    if (!officialStampPreset) {
-      selectStaffPreset(signerRole);
-    } else {
-      setShowGeneratedStampPreview(true);
+  const submit = async signature => {
+    if (saving) return;
+    if (!signature && !verificationNote.trim()) return setValidationMessage('Describe the correction needed.');
+    setSaving(true);
+    try {
+      if (!await onSaveSignature(signature, verificationNote)) setValidationMessage('Action was not confirmed. Check the document status and try again.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -227,14 +110,13 @@ export default function SignatureModal({
       }
     }
 
-    onSaveSignature(finalSignatureUrl, verificationNote);
-    onClose();
+    submit(finalSignatureUrl);
   };
 
   const getRoleTitle = () => {
     switch (signerRole) {
       case 'student':
-        return 'Student Signature (Handwritten Draw Canvas)';
+        return 'Student submission stamp';
       case 'supervisor':
         return 'Faculty Supervisor Signature & Endorsement';
       case 'incharge':
@@ -247,7 +129,7 @@ export default function SignatureModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-2 sm:p-4 overflow-y-auto">
+    <div role="dialog" aria-modal="true" aria-label={getRoleTitle()} className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-2 sm:p-4 overflow-y-auto">
       <div className="bg-white rounded-xl shadow-2xl border border-slate-300 w-full max-w-xl max-h-[96dvh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="bg-cui-navy text-white px-3 sm:px-5 py-3 sm:py-3.5 flex items-center justify-between gap-2 border-b border-cui-gold">
@@ -355,7 +237,7 @@ export default function SignatureModal({
                 <p className="text-[11px] text-slate-500">
                   {isStudent
                     ? 'Automatically creates a valid verification stamp for the student record without allowing file uploads.'
-                    : 'Automatically generates CUI official cryptographic verification stamp with Employee ID & timestamp.'}
+                    : 'Creates a stamp using your profile and campus. The server records your approval time.'}
                 </p>
               </div>
 
@@ -385,7 +267,7 @@ export default function SignatureModal({
                 <input
                   type="file"
                   id="sig-upload"
-                  accept="image/png, image/jpeg, image/svg+xml"
+                  accept="image/png, image/jpeg, image/webp"
                   onChange={handleFileUpload}
                   className="hidden"
                 />
@@ -395,7 +277,7 @@ export default function SignatureModal({
                 >
                   <UploadCloud className="w-8 h-8 text-cui-navy mb-1.5" />
                   <span className="text-xs font-bold text-cui-navy">Upload Generated Signature Image</span>
-                  <span className="text-[11px] text-slate-500 mt-0.5">PNG, JPG, or SVG with transparent background</span>
+                  <span className="text-[11px] text-slate-500 mt-0.5">PNG, JPEG or WebP up to 2 MB</span>
                   <span className="mt-2 px-3 py-1 bg-white border border-slate-300 rounded text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50">
                     Browse Files
                   </span>
@@ -465,12 +347,18 @@ export default function SignatureModal({
             Cancel
           </button>
 
+          {!isStudent && (
+            <button disabled={saving} onClick={() => submit(null)} className="rounded px-3 py-2 text-xs font-bold text-amber-900 bg-amber-100">
+              Return for correction
+            </button>
+          )}
           <button
+            disabled={saving}
             onClick={handleSave}
             className="px-4 py-1.5 bg-cui-navy hover:bg-cui-navy-light text-white text-xs font-bold rounded shadow transition-colors flex items-center gap-1.5"
           >
             <CheckCircle2 className="w-4 h-4 text-cui-gold" />
-            <span>Confirm & Affix Signature</span>
+            <span>{saving ? 'Saving…' : 'Confirm and sign'}</span>
           </button>
         </div>
       </div>

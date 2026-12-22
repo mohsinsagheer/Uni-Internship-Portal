@@ -1,21 +1,53 @@
 # COMSATS Internship Portal
 
-## Run locally
+React and Vite client with Firebase Authentication, Firestore, Storage and a callable Node.js function. Students submit documents. The assigned supervisor, campus internship incharge and campus HOD review them in order. A reviewer can request corrections. Resubmitting archives the previous version and starts a new review.
+
+## Local development
+
+Use Node 22, Java 21 and the Firebase CLI. Install both dependency trees.
 
 ```sh
-npm install
-npm run dev
+npm ci
+npm ci --prefix functions
+cp .env.example .env.local
+npx --yes firebase-tools@14.27.0 emulators:start --project demo-portal
 ```
 
-## Firebase requirements
+In another terminal run `npm run dev`. The development server uses local emulators when `VITE_EMULATORS=true`. Use the verification URL printed by the Auth emulator. Without that flag the app connects to the Firebase project in `src/firebase.js` or the complete web app configuration provided by `VITE_FIREBASE_CONFIG`. Production builds always use the configured Firebase project. Never put service account credentials in Vite variables.
 
-Portal access requires a verified Firebase Authentication session. User accounts, profiles, academic and placement details, student submissions and signatures, and campus templates are read from and saved to Firebase so they can be loaded on another device after sign-in. Image and document files are stored in Firebase Storage; their metadata is stored in Cloud Firestore.
+## Checks
 
-Configure the Firebase project used in `src/firebase.js` with:
+```sh
+npm run lint
+npm test
+npm run build
+npx --yes firebase-tools@14.27.0 emulators:exec --project demo-portal --only firestore,storage "npm run test:rules"
+```
 
-- Email/password authentication and email verification enabled.
-- A Cloud Firestore database with the `users` and `templates` collections available.
-- Firebase Storage enabled for profile photos, signatures, uploaded documents, and templates.
-- Firestore and Storage security rules that enforce signed-in access, same-campus role access for staff workflows, and prevent users from changing their own role or campus.
+Run the last command with other emulators stopped. Tests clear the demo Firestore and Storage emulators. They exercise rules and invoke the callable handler directly with test identities. They do not contact the deployed service. CI runs these checks on pushes and pull requests.
 
-The application reports Firebase read/write and upload failures to the user. It does not treat local browser storage as the source of truth for account data.
+## Rollout checklist
+
+1. Back up the existing Firestore and Storage data and rehearse on a separate project. Enable email/password sign-in, email verification, Firestore, Storage and Cloud Functions. Configure Storage CORS for GET requests from the portal origin for DOCX previews. Enable cross-service access for Storage rules to read Firestore profiles.
+2. Review existing accounts against university records. A verified personal email proves mailbox ownership only. Review legacy approvals and download links before relying on them. Existing tokenized file URLs can still grant access to anyone holding them. Revoke or rotate previously exposed tokens and update affected references.
+3. Check each user document ID matches its uid field. Normalize campusId to one of isb, lhr, abt, wah, atk, swl or vhr. Resolve legacy assignments to assignedSupervisorUid before switching. Review old templates and submissions for missing IDs or duplicate template submissions. All active campus templates currently require all four stamps, including HOD. New campus requirements affect live clearance. Historical academic sessions are not frozen.
+4. Provision staff using the process below. Staff access requires a matching role claim. Prepare a maintenance window for the change. Older clients cannot write approval arrays once the new rules take effect.
+5. Build with the target web configuration. Deploy the callable function, Firestore and Storage rules, then Hosting to the same explicit project. Review the CLI project and billing configuration before deployment. Never deploy the demo project.
+6. Verify sign-in and refresh for all four roles, cross-campus denial, assignment, upload, remote preview, correction, approval, notification and logout on a shared device. Check each step in a second browser. Preserve any unsynced work before clearing legacy browser data. The updated app ignores old account caches. A prior installation may still contain cui_portal_* localStorage entries and the cui_internship_portal IndexedDB database.
+
+## Staff access
+
+Create a verified Firebase Auth account using the personal login email. Verify the staff member and campus independently. Use Application Default Credentials on a trusted admin machine. The first command previews the selected account and the second applies the role. The utility refuses conflicting profiles. It supports supervisor, incharge and hod.
+
+```sh
+node functions/provision-staff.js PROJECT UID supervisor isb "Full Name"
+node functions/provision-staff.js PROJECT UID supervisor isb "Full Name" --apply
+```
+
+Sign out and sign back in after provisioning. Department is profile metadata. Authorization is campus-wide for incharge and HOD, assignment-specific for supervisors. Each approved review records the signer UID and server time. The visible stamp is a graphic.
+
+## Operations
+
+Student workflow actions use Firestore transactions. Student documents and notifications remain embedded for compatibility. Archived corrections live in users/{uid}/versions and the server writes auditLogs. Monitor Firestore document sizes, upload failures and orphaned files. Configure institutional retention and cleanup before handling real records.
+
+Account deletion removes the active profile, then the Auth account. Self-deletion requires recent sign-in. If the Auth step fails, the server leaves a pendingDeletions record. An operator should reconcile that UID with Auth and remove the marker only after confirming deletion. Storage files, archived versions and audit logs are retained for separate review. Template removal deletes the record first and reports file cleanup errors separately.

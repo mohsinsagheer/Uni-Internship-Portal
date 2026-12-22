@@ -1,7 +1,9 @@
+import { nextReviewer } from '../../../functions/workflow';
+import DOMPurify from 'dompurify';
 import React, { useState, useEffect } from 'react';
 import {
   X,
-  Printer,
+
   Download,
   CheckCircle2,
   AlertCircle,
@@ -9,7 +11,7 @@ import {
   Award,
   ShieldCheck,
   Stamp,
-  ExternalLink,
+
   FileText
 } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
@@ -70,119 +72,30 @@ export default function DocumentViewerModal({
       fileDataUrl.includes('wordprocessingml')
     ) {
       setFileContentState({ type: 'loading', content: null, error: null });
+      const controller = new AbortController();
       (async () => {
         try {
-          const base64Data = fileDataUrl.includes(',') ? fileDataUrl.split(',')[1] : fileDataUrl;
-          const binaryString = window.atob(base64Data);
-          const bytes = new Uint8Array(binaryString.length);
-          for (let i = 0; i < binaryString.length; i++) {
-            bytes[i] = binaryString.charCodeAt(i);
-          }
-
-          const mammothModule = await import('mammoth');
-          const convertFn =
-            mammothModule.convertToHtml ||
-            (mammothModule.default && mammothModule.default.convertToHtml);
-
-          if (convertFn) {
-            const result = await convertFn({ arrayBuffer: bytes.buffer });
-            if (result.value && result.value.trim().length > 0) {
-              setFileContentState({ type: 'html', content: result.value, error: null });
-              return;
-            }
-          }
-
-          // Fallback: decode printable text
-          const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
-          const cleanText = text.split('').filter(c => {
-            const code = c.charCodeAt(0);
-            return code >= 32 || code === 10 || code === 13 || code === 9;
-          }).join('').replace(/\s+/g, ' ').trim();
-          setFileContentState({
-            type: 'text',
-            content: cleanText || 'Document content converted with standard layout.',
-            error: null
+          const response = await fetch(fileDataUrl, { signal: controller.signal });
+          if (!response.ok) throw new Error('Download unavailable');
+          const arrayBuffer = await response.arrayBuffer();
+          const { default: mammoth } = await import('mammoth');
+          const result = await mammoth.convertToHtml({ arrayBuffer });
+          const content = DOMPurify.sanitize(result.value, {
+            ALLOWED_TAGS: ['p','br','b','strong','em','i','u','ul','ol','li','h1','h2','h3','h4','table','thead','tbody','tr','th','td','sup','sub'],
+            ALLOWED_ATTR: ['colspan','rowspan'],
           });
-        } catch (err) {
-          console.error('DOCX conversion failed, attempting text fallback:', err);
-          try {
-            const base64Data = fileDataUrl.includes(',') ? fileDataUrl.split(',')[1] : fileDataUrl;
-            const text = new TextDecoder('utf-8', { fatal: false }).decode(
-              Uint8Array.from(window.atob(base64Data), c => c.charCodeAt(0))
-            );
-            const cleanText = text.split('').filter(c => {
-              const code = c.charCodeAt(0);
-              return code >= 32 || code === 10 || code === 13 || code === 9;
-            }).join('').replace(/\s+/g, ' ').trim();
-            setFileContentState({ type: 'text', content: cleanText, error: null });
-          } catch {
-            setFileContentState({ type: 'error', content: null, error: 'Could not extract inner content.' });
-          }
+          if (!content.trim()) throw new Error('No preview');
+          if (!controller.signal.aborted) setFileContentState({ type: 'html', content });
+        } catch {
+          if (!controller.signal.aborted) setFileContentState({ type: 'error', error: 'Preview unavailable. Download the file to review it.' });
         }
       })();
-      return;
+      return () => controller.abort();
     }
-
-    // 4. HTML / HTM files
-    if (
-      fileName.toLowerCase().endsWith('.html') ||
-      fileName.toLowerCase().endsWith('.htm') ||
-      fileDataUrl.startsWith('data:text/html')
-    ) {
-      try {
-        const base64Data = fileDataUrl.includes(',') ? fileDataUrl.split(',')[1] : fileDataUrl;
-        const text = decodeURIComponent(escape(window.atob(base64Data)));
-        setFileContentState({ type: 'html', content: text, error: null });
-        return;
-      } catch (err) {
-        console.error('HTML decode error:', err);
-      }
-    }
-
-    // 5. Plain text, Markdown, CSV, JSON, Code, RTF
-    if (
-      fileDataUrl.startsWith('data:text/') ||
-      /\.(txt|md|csv|json|rtf|log|xml|js|py)$/i.test(fileName)
-    ) {
-      try {
-        const base64Data = fileDataUrl.includes(',') ? fileDataUrl.split(',')[1] : fileDataUrl;
-        const text = new TextDecoder('utf-8', { fatal: false }).decode(
-          Uint8Array.from(window.atob(base64Data), c => c.charCodeAt(0))
-        );
-        setFileContentState({ type: 'text', content: text, error: null });
-        return;
-      } catch (err) {
-        console.error('Text decode error:', err);
-      }
-    }
-
-    // 6. Generic/Other: Try decoding as UTF-8 text
-    try {
-      const base64Data = fileDataUrl.includes(',') ? fileDataUrl.split(',')[1] : fileDataUrl;
-      const text = new TextDecoder('utf-8', { fatal: false }).decode(
-        Uint8Array.from(window.atob(base64Data), c => c.charCodeAt(0))
-      );
-      const printable = text.split('').filter(c => {
-        const code = c.charCodeAt(0);
-        return code >= 32 || code === 10 || code === 13 || code === 9;
-      }).join('');
-      if (printable.trim().length > 15) {
-        setFileContentState({ type: 'text', content: printable, error: null });
-        return;
-      }
-    } catch {
-      // Ignore text decoding failure for non-text formats
-    }
-
-    // 7. Fallback to browser object/iframe embed
-    setFileContentState({ type: 'embed', content: fileDataUrl, error: null });
+    setFileContentState({ type: 'error', error: 'Download this file to review it.' });
   }, [isOpen, currentDoc, fileDataUrl, fileName]);
 
   if (!isOpen || !student || !document) return null;
-
-  const handlePrint = () => {
-    window.print();
-  };
 
   const handleDownload = () => {
     if (fileDataUrl) {
@@ -209,15 +122,6 @@ export default function DocumentViewerModal({
     window.document.body.appendChild(element);
     element.click();
     window.document.body.removeChild(element);
-  };
-
-  const handleOpenExternal = () => {
-    if (fileDataUrl) {
-      const win = window.open();
-      if (win) {
-        win.document.write(`<iframe src="${fileDataUrl}" frameborder="0" style="border:0; top:0; left:0; bottom:0; right:0; width:100%; height:100%;" allowfullscreen></iframe>`);
-      }
-    }
   };
 
   return (
@@ -405,14 +309,8 @@ export default function DocumentViewerModal({
                     {fileContentState.content}
                   </pre>
                 </div>
-              ) : fileContentState.type === 'embed' ? (
-                <div className="w-full rounded-xl overflow-hidden border border-slate-300 shadow-sm bg-slate-50">
-                  <iframe
-                    src={fileContentState.content}
-                    title={currentDoc.title}
-                    className="w-full h-[650px] border-0"
-                  />
-                </div>
+              ) : fileContentState.type === 'error' ? (
+                <p role="alert" className="p-6 text-sm text-amber-800">{fileContentState.error}</p>
               ) : (
                 <div className="w-full bg-slate-50 p-6 rounded-xl border border-slate-300 text-center space-y-2">
                   <FileText className="w-10 h-10 text-[#002147] mx-auto opacity-70" />
@@ -424,6 +322,18 @@ export default function DocumentViewerModal({
               )}
             </div>
 
+            {currentDoc.history?.length > 0 && (
+              <section className="rounded-xl border border-slate-200 p-4 text-sm">
+                <h4 className="font-bold text-cui-navy">Review history · Version {currentDoc.version || 1}</h4>
+                {currentDoc.history.map(event => (
+                  <div key={event.role + event.at} className="mt-3 border-t pt-2">
+                    <p className="font-semibold capitalize">{event.role} · {event.decision}</p>
+                    <time className="text-xs text-slate-500">{new Date(event.at).toLocaleString()}</time>
+                    <p className="break-words">{event.feedback}</p>
+                  </div>
+                ))}
+              </section>
+            )}
             {/* 3. AUTHORIZED SIGNATURES & OFFICIAL INSTITUTIONAL STAMPS SECTION (Appended to document) */}
             <div className="pt-6 border-t-2 border-slate-300 space-y-4">
               <div className="text-center">
@@ -467,7 +377,7 @@ export default function DocumentViewerModal({
                         />
                         <div className="text-[10px] text-emerald-700 font-semibold mt-1 flex items-center justify-center gap-1">
                           <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                          <span>Digitally Drawn by {currentStudent.name}</span>
+                          <span>Submitted by {currentStudent.name}</span>
                         </div>
                       </div>
                     ) : (
@@ -528,7 +438,7 @@ export default function DocumentViewerModal({
                       </div>
                     ) : (
                       <div className="text-center py-2">
-                        {currentUser?.role === 'supervisor' ? (
+                        {currentUser?.role === 'supervisor' && nextReviewer(currentDoc) === 'supervisor' ? (
                           <button
                             type="button"
                             onClick={() => onOpenSignatureModal('supervisor', currentStudent, currentDoc)}
@@ -578,12 +488,12 @@ export default function DocumentViewerModal({
                         />
                         <div className="text-[10px] text-emerald-700 font-semibold mt-1 flex items-center justify-center gap-1">
                           <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                          <span>Stamped by {inchargeUser?.name}</span>
+                          <span>Stamped by {inchargeUser?.name || 'Internship Incharge'}</span>
                         </div>
                       </div>
                     ) : (
                       <div className="text-center py-2">
-                        {currentUser?.role === 'incharge' ? (
+                        {currentUser?.role === 'incharge' && nextReviewer(currentDoc) === 'incharge' ? (
                           <button
                             type="button"
                             onClick={() => {
@@ -636,12 +546,12 @@ export default function DocumentViewerModal({
                         />
                         <div className="text-[10px] text-purple-700 font-semibold mt-1 flex items-center justify-center gap-1">
                           <CheckCircle2 className="w-3 h-3 text-purple-600" />
-                          <span>Approved by {hodUser?.name} · 3 Credits</span>
+                          <span>Approved by {hodUser?.name || 'Head of Department'}</span>
                         </div>
                       </div>
                     ) : (
                       <div className="text-center py-2">
-                        {currentUser?.role === 'hod' ? (
+                        {currentUser?.role === 'hod' && nextReviewer(currentDoc) === 'hod' ? (
                           <button
                             type="button"
                             onClick={() => onOpenSignatureModal('hod', currentStudent, currentDoc)}

@@ -8,7 +8,6 @@ import {
   Clock,
   Building2,
   UserCheck,
-  Calendar,
   PenTool,
   ShieldAlert,
   Award,
@@ -16,7 +15,6 @@ import {
   Eye,
   FileCheck2,
   Mail,
-  Phone,
   Trash2,
   Edit3,
   Save,
@@ -25,8 +23,6 @@ import {
   FolderOpen,
   ShieldCheck,
   ChevronLeft,
-  User,
-  Sparkles,
   BookOpen,
   Camera,
 } from 'lucide-react';
@@ -47,6 +43,7 @@ export default function StudentDashboard({
     updateUserAvatar,
     updateUserProfile,
     showToast,
+    isStudentFullyCleared,
     markNotificationsRead,
   } = usePortal();
 
@@ -110,7 +107,7 @@ export default function StudentDashboard({
   };
 
   const supervisor = getSupervisorForStudent(currentUser);
-  const [selectedTemplateId, setSelectedTemplateId] = useState(templates[0]?.id || '');
+  const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [documentTitle, setDocumentTitle] = useState('');
   const [uploadedFile, setUploadedFile] = useState(null);
   const [showUploadForm, setShowUploadForm] = useState(false);
@@ -132,17 +129,17 @@ export default function StudentDashboard({
     });
   }, [currentUser, editingAcademicProfile]);
 
-  const handleSaveAcademicProfile = () => {
+  const handleSaveAcademicProfile = async () => {
     const cgpa = String(academicProfileDraft.cgpa).trim();
     if (cgpa && (Number(cgpa) < 0 || Number(cgpa) > 4)) {
       showToast('CGPA must be between 0.00 and 4.00.', 'error');
       return;
     }
-    updateUserProfile({
+    if (!await updateUserProfile({
       semester: academicProfileDraft.semester || null,
       cgpa: cgpa || null,
       department: academicProfileDraft.department.trim() || null,
-    });
+    })) return;
     setEditingAcademicProfile(false);
   };
 
@@ -177,15 +174,15 @@ export default function StudentDashboard({
     });
   }, [currentUser]);
 
-  const handleSavePlacement = () => {
-    updateUserProfile({
+  const handleSavePlacement = async () => {
+    if (!await updateUserProfile({
       internshipCompany: editDraft.company || null,
       internshipRole: editDraft.role || null,
       internshipMode: editDraft.mode || null,
       internshipDuration: editDraft.duration || null,
       cgpa: editDraft.cgpa || null,
       creditHoursCompleted: editDraft.creditHoursCompleted || null,
-    });
+    })) return;
     setEditingPlacement(false);
   };
   const handleCancelPlacement = () => {
@@ -209,13 +206,13 @@ export default function StudentDashboard({
     setEmailDraft(displayedOfficialEmail === 'NULL' ? '' : displayedOfficialEmail);
   }, [displayedOfficialEmail]);
 
-  const handleSaveEmail = () => {
+  const handleSaveEmail = async () => {
     const trimmed = emailDraft.trim();
     if (trimmed && !isValidOfficialEmailForRole(trimmed, 'student')) {
       showToast('Official student email must follow registration-number@ISBSTUDENT.COMSATS.EDU.PK', 'error');
       return;
     }
-    updateUserProfile({ email: trimmed || null, officialEmail: trimmed || null });
+    if (!await updateUserProfile({ email: trimmed || null, officialEmail: trimmed || null })) return;
     setEditingEmail(false);
   };
   const handleCancelEmail = () => {
@@ -225,7 +222,7 @@ export default function StudentDashboard({
 
   // Status computation
   const hasDocuments = currentUser?.documents && currentUser.documents.length > 0;
-  const isCompleted = currentUser?.status === 'completed';
+  const isCompleted = isStudentFullyCleared(currentUser);
 
   const handleFileChange = (e) => {
     if (e.target.files && e.target.files[0]) {
@@ -245,7 +242,9 @@ export default function StudentDashboard({
     }
     setSubmissionError('');
 
-    const tpl = templates.find((t) => t.id === selectedTemplateId) || templates[0];
+    const tpl = templates.find((t) => t.id === selectedTemplateId);
+    if (selectedTemplateId && !tpl) return setSubmissionError('Choose an active template first.');
+    if (uploadedFile.size > 10 * 1024 * 1024) return setSubmissionError('Choose a file up to 10 MB.');
     const subTitle = documentTitle || (tpl ? tpl.title : uploadedFile.name);
 
     const reader = new FileReader();
@@ -253,18 +252,20 @@ export default function StudentDashboard({
       const fileDataUrl = reader.result;
       onOpenSignatureModal('student', currentUser, {
         title: subTitle,
-        onSigned: (signatureDataUrl) => {
-          uploadStudentDocument(currentUser.id, {
-            templateId: selectedTemplateId || (tpl ? tpl.id : null),
+        onSigned: async (signatureDataUrl) => {
+          const saved = await uploadStudentDocument(currentUser.id, {
+            templateId: tpl?.id || null,
             title: subTitle,
             fileName: uploadedFile.name,
             fileSize: `${Math.round(uploadedFile.size / 1024)} KB`,
             fileDataUrl,
             studentSignatureDataUrl: signatureDataUrl,
           });
+          if (!saved) return false;
           setShowUploadForm(false);
           setUploadedFile(null);
           setDocumentTitle('');
+          return true;
         },
       });
     };
@@ -919,7 +920,7 @@ export default function StudentDashboard({
                     <input
                       type="file"
                       onChange={handleFileChange}
-                      accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
+                      accept=".pdf,.docx,.png,.jpg,.jpeg,.webp"
                       className="w-full text-xs text-slate-600 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-[#002147] file:text-white hover:file:bg-[#003366] cursor-pointer border border-slate-300 rounded-xl bg-white p-1"
                     />
                     {uploadedFile && (
@@ -989,7 +990,7 @@ export default function StudentDashboard({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {templates.map((tpl) => {
-                      const submittedTemplateIds = new Set((currentUser?.documents || []).filter(doc => doc.templateId).map(doc => doc.templateId));
+                      const submittedTemplateIds = new Set((currentUser?.documents || []).filter(doc => doc.templateId && !doc.returned).map(doc => doc.templateId));
                       const isSubmitted = submittedTemplateIds.has(tpl.id);
 
                       return (
@@ -1107,7 +1108,8 @@ export default function StudentDashboard({
                           </span>
                         </div>
                         <p className="text-xs text-slate-500 mt-1">
-                          Submitted on: {new Date(doc.submittedAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+                          {doc.returned && <span className="block font-semibold text-amber-800">Correction requested — {doc.feedback}. Upload a revised file using the same category.</span>}
+                          Version {doc.version || 1} · Submitted on: {new Date(doc.submittedAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
                         </p>
                       </div>
 
@@ -1121,20 +1123,20 @@ export default function StudentDashboard({
                         </button>
                         <button
                           onClick={() => {
-                            if (!(doc.inchargeSigned || doc.hodSigned)) {
+                            if (!(doc.returned || doc.supervisorSigned || doc.inchargeSigned || doc.hodSigned)) {
                               deleteStudentDocument(currentUser.id, doc.id);
                             }
                           }}
-                          disabled={doc.inchargeSigned || doc.hodSigned}
+                          disabled={doc.returned || doc.supervisorSigned || doc.inchargeSigned || doc.hodSigned}
                           className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shadow-sm ${
-                            doc.inchargeSigned || doc.hodSigned
+                            doc.returned || doc.supervisorSigned || doc.inchargeSigned || doc.hodSigned
                               ? 'border border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
                               : 'border border-red-200 bg-red-50 hover:bg-red-100 text-red-700'
                           }`}
-                          title={doc.inchargeSigned || doc.hodSigned ? 'This document is already approved and cannot be deleted.' : 'Delete this submitted document'}
+                          title={doc.returned || doc.supervisorSigned || doc.inchargeSigned || doc.hodSigned ? 'This document is already approved and cannot be deleted.' : 'Delete this submitted document'}
                         >
                           <Trash2 className="w-4 h-4" />
-                          <span>{doc.inchargeSigned || doc.hodSigned ? 'Locked' : 'Delete'}</span>
+                          <span>{doc.returned || doc.supervisorSigned || doc.inchargeSigned || doc.hodSigned ? 'Locked' : 'Delete'}</span>
                         </button>
                       </div>
                     </div>
