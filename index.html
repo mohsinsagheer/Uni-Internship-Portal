@@ -28,19 +28,11 @@
   <!-- Preload critical assets — logo is LCP image in Header -->
   <link rel="preload" as="image" href="/cui-logo.png" fetchpriority="high" />
 
-  <!-- DNS preconnect for external image hosts (Unsplash avatars used in seed data) -->
-  <link rel="preconnect" href="https://images.unsplash.com" crossorigin />
-  <link rel="dns-prefetch" href="https://images.unsplash.com" />
-
-  <!-- Firebase auth domain preconnect -->
-  <link rel="preconnect" href="https://internsip-docs-portal.firebaseapp.com" crossorigin />
-  <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
-  <link rel="dns-prefetch" href="https://www.gstatic.com" />
 </head>
 
 <body class="bg-[#f0f4f8] text-slate-800 antialiased min-h-screen">
   <div id="root"></div>
-  <script type="module" src="/src/main.jsx"></script>
+  <script type="module" src="/src/entry.js"></script>
 </body>
 
 </html>

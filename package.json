@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev.mjs",
-    "build": "vite build",
+    "build": "vite build && node scripts/prerender.mjs",
     "lint": "oxlint --deny-warnings -D no-undef src functions/*.js tests",
     "preview": "vite preview",
     "test": "node --test tests/workflow.test.js",

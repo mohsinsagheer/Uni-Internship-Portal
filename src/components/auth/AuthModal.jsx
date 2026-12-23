@@ -24,7 +24,8 @@ import {
   AlertTriangle,
   Database,
 } from 'lucide-react';
-import { isOfficialUniversityEmail, usePortal } from '../../context/PortalContext';
+import { isOfficialUniversityEmail } from '../../utils/email';
+import { usePortal } from '../../context/portal';
 
 export default function AuthModal({ isOpen, onClose }) {
   const {
@@ -42,8 +43,8 @@ export default function AuthModal({ isOpen, onClose }) {
   const [activeTab, setActiveTab] = useState('login'); // 'login', 'signup', 'forgot', 'verify', 'account'
   const [role, setRole] = useState('student'); // 'student', 'supervisor', 'incharge', 'hod'
   const [regNo, setRegNo] = useState('');
-  const [personalEmail, setPersonalEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [personalEmail, setPersonalEmail] = useState(() => typeof document === 'undefined' ? '' : document.getElementById('login-identifier')?.value || '');
+  const [password, setPassword] = useState(() => typeof document === 'undefined' ? '' : document.getElementById('login-password')?.value || '');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [infoMessage, setInfoMessage] = useState('');
@@ -310,35 +311,35 @@ export default function AuthModal({ isOpen, onClose }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-md p-3 sm:p-4 overflow-y-auto animate-fade-in"
-      role="dialog"
-      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 sm:p-4 overflow-y-auto"
+      role={currentUser ? "dialog" : "main"}
+      aria-modal={currentUser ? true : undefined}
       aria-label="CUOnline authentication"
     >
-      <div className="bg-white rounded-2xl sm:rounded-[28px] shadow-[0_25px_60px_-15px_rgba(0,25,60,0.55)] border border-slate-200/80 w-full max-w-2xl max-h-full overflow-y-auto my-auto">
+      <div className="bg-white rounded-2xl sm:rounded-[28px] shadow-xl border border-slate-200/80 w-full max-w-2xl max-h-full overflow-y-auto my-auto">
 
         {/* ── Top University Branding Header ── */}
         <div className="bg-gradient-to-r from-[#00132a] via-[#002147] to-[#082e5b] text-white px-4 sm:px-7 py-4 sm:py-5 border-b-2 border-[#c29b38]">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0 flex-1">
               <div className="w-12 h-12 sm:w-[72px] sm:h-[72px] rounded-full bg-white p-1.5 flex items-center justify-center border-2 border-[#c29b38] shadow-[0_8px_20px_rgba(194,155,56,0.35)] shrink-0">
-                <img src="/cui-logo.png" alt="COMSATS University" className="w-full h-full object-contain rounded-full" />
+                <img src="/cui-logo.png" width="72" height="72" fetchPriority="high" alt="COMSATS University" className="w-full h-full object-contain rounded-full" />
               </div>
 
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                  <span className="font-serif font-black text-[10px] sm:text-[11px] tracking-[0.22em] text-[#facc15] uppercase bg-[#001736]/90 px-2.5 py-1 rounded border border-[#c29b38]/50">
+                  <span className="font-serif font-black text-xs tracking-[0.22em] text-[#facc15] uppercase bg-[#001736]/90 px-2.5 py-1 rounded border border-[#c29b38]/50">
                     CUONLINE
                   </span>
-                  <span className="text-[9px] sm:text-[10px] text-slate-300 font-semibold uppercase tracking-[0.18em]">
+                  <span className="text-xs text-slate-300 font-semibold uppercase tracking-[0.18em]">
                     Student Information System
                   </span>
                 </div>
 
-                <h3 className="font-serif font-black text-base sm:text-xl text-white uppercase tracking-[0.06em] leading-tight">
+                <h1 className="font-serif font-black text-base sm:text-xl text-white uppercase tracking-[0.06em] leading-tight">
                   CUOnline Portal
-                </h3>
-                <p className="hidden min-[380px]:block text-[11px] sm:text-xs text-slate-300 mt-1 leading-relaxed">
+                </h1>
+                <p className="hidden min-[380px]:block text-xs text-slate-300 mt-1 leading-relaxed">
                   COMSATS University Islamabad · Academic &amp; Internship Access
                 </p>
               </div>
@@ -353,7 +354,7 @@ export default function AuthModal({ isOpen, onClose }) {
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
             ) : (
-              <span className="hidden min-[480px]:inline-block text-[10px] font-black text-[#facc15] bg-[#001736] border border-[#c29b38]/60 px-3 py-1.5 rounded-xl uppercase tracking-wider shrink-0">
+              <span className="hidden min-[480px]:inline-block text-xs font-black text-[#facc15] bg-[#001736] border border-[#c29b38]/60 px-3 py-1.5 rounded-xl uppercase tracking-wider shrink-0">
                 Sign In Required
               </span>
             )}
@@ -438,7 +439,7 @@ export default function AuthModal({ isOpen, onClose }) {
           {/* ── Role Selector Pill Grid (shown on login and signup) ── */}
           {(activeTab === 'login' || activeTab === 'signup') && (
             <div>
-              <p className="block text-[10px] sm:text-[11px] font-bold text-slate-700 uppercase tracking-[0.16em] mb-2" id="role-group-label">
+              <p className="block text-xs font-bold text-slate-700 uppercase tracking-[0.16em] mb-2" id="role-group-label">
                 Select Your Official Designation
               </p>
               {testStaffSignup ? (
@@ -456,7 +457,7 @@ export default function AuthModal({ isOpen, onClose }) {
                       type="button"
                       onClick={() => setRole(r.id)}
                       aria-pressed={isSelected}
-                      className={`min-h-10 py-2 px-1.5 sm:px-2.5 rounded-xl border flex items-center justify-center gap-1 sm:gap-1.5 transition-colors text-[10px] min-[380px]:text-[11px] sm:text-xs font-bold ${isSelected
+                      className={`min-h-10 py-2 px-1.5 sm:px-2.5 rounded-xl border flex items-center justify-center gap-1 sm:gap-1.5 transition-colors text-xs font-bold ${isSelected
                         ? 'bg-[#002147] text-white border-[#c29b38] shadow-md ring-2 ring-[#c29b38]/40'
                         : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
                         }`}
@@ -473,7 +474,7 @@ export default function AuthModal({ isOpen, onClose }) {
           {/* ── Campus Selector (shown on login and signup) ── */}
           {(activeTab === 'login' || activeTab === 'signup') && (
             <div>
-              <label htmlFor="campus-select" className="block text-[10px] sm:text-[11px] font-bold text-slate-700 uppercase tracking-[0.16em] mb-2">
+              <label htmlFor="campus-select" className="block text-xs font-bold text-slate-700 uppercase tracking-[0.16em] mb-2">
                 Select Campus Location
               </label>
               <select
@@ -491,9 +492,9 @@ export default function AuthModal({ isOpen, onClose }) {
 
           {/* ═════════ TAB 1: SIGN IN ═════════ */}
           {activeTab === 'login' && (
-            <form onSubmit={handleLoginSubmit} className="space-y-4 pt-1 animate-fade-in">
+            <form onSubmit={handleLoginSubmit} className="space-y-4 pt-1">
               <div>
-                <label htmlFor="login-identifier" className="block text-[11px] sm:text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                <label htmlFor="login-identifier" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                   Personal Email:
                 </label>
                 <div className="relative">
@@ -512,15 +513,14 @@ export default function AuthModal({ isOpen, onClose }) {
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label htmlFor="login-password" className="block text-[11px] sm:text-xs font-bold text-slate-700 uppercase tracking-wider">
+                <div className="flex flex-wrap items-center justify-between mb-1.5">
+                  <label htmlFor="login-password" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
                     Portal Password:
                   </label>
                   <button
                     type="button"
                     onClick={() => switchTab('forgot')}
-                    className="text-[11px] sm:text-xs font-bold text-[#c29b38] hover:text-[#002147] transition-colors flex items-center gap-1 hover:underline"
-                    aria-label="Go to forgot password form"
+                    className="text-xs font-bold text-[#805c09] min-h-6 hover:text-[#002147] transition-colors flex items-center gap-1 hover:underline"
                   >
                     <KeyRound className="w-3 h-3" aria-hidden="true" />
                     <span>Forgot Password?</span>
@@ -542,7 +542,7 @@ export default function AuthModal({ isOpen, onClose }) {
                     onClick={() => setShowPassword(!showPassword)}
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                     aria-pressed={showPassword}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 p-2 text-slate-600 hover:text-slate-900 transition-colors"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
                   </button>
@@ -571,22 +571,22 @@ export default function AuthModal({ isOpen, onClose }) {
 
           {/* ═════════ TAB 2: CREATE ACCOUNT ═════════ */}
           {activeTab === 'signup' && (
-            <form onSubmit={handleSignupSubmit} className="space-y-4 pt-1 animate-fade-in">
+            <form onSubmit={handleSignupSubmit} className="space-y-4 pt-1">
               <div className="mb-1">
-                <p className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.18em] text-[#002147]">
+                <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#002147]">
                   {role === 'student' ? 'Student Registration' : rolesList.find(item => item.id === role)?.label + ' Registration'}
                 </p>
               </div>
 
               <div>
-                <label className="block text-[11px] sm:text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                <label htmlFor="signup-name" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                   Full Legal Name:
                 </label>
                 <div className="relative">
                   <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
-                    value={name}
+                    id="signup-name" autoComplete="name" value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="e.g. Asad Ullah"
                     className="w-full pl-10 pr-3 py-2.5 text-xs sm:text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#002147] text-slate-800 shadow-sm font-semibold"
@@ -595,7 +595,7 @@ export default function AuthModal({ isOpen, onClose }) {
               </div>
 
               <div>
-                <label htmlFor="signup-personal-email" className="block text-[11px] sm:text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                <label htmlFor="signup-personal-email" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                   Personal Email:
                 </label>
                 <input
@@ -611,7 +611,7 @@ export default function AuthModal({ isOpen, onClose }) {
               </div>
 
               <div>
-                <label htmlFor="signup-reg-number" className="block text-[11px] sm:text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                <label htmlFor="signup-reg-number" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                   {role === 'student' ? 'Registration Number (profile):' : 'Employee ID (profile):'}
                 </label>
                 <input
@@ -629,22 +629,23 @@ export default function AuthModal({ isOpen, onClose }) {
               {/* Password Fields (Mandatory for account creation) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] sm:text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  <label htmlFor="signup-signupPassword" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                     Account Password:
                   </label>
                   <div className="relative">
                     <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       type={showSignupPassword ? 'text' : 'password'}
-                      value={signupPassword}
+                      id="signup-signupPassword" autoComplete="new-password" value={signupPassword}
                       onChange={(e) => setSignupPassword(e.target.value)}
                       placeholder="Choose password (min 6 chars)"
                       className="w-full pl-10 pr-9 py-2.5 text-xs sm:text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#002147] text-slate-800 shadow-sm"
                     />
                     <button
                       type="button"
+                      aria-label={showSignupPassword ? "Hide passwords" : "Show passwords"}
                       onClick={() => setShowSignupPassword(!showSignupPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      className="absolute right-1 top-1/2 -translate-y-1/2 p-2 text-slate-600 hover:text-slate-900"
                     >
                       {showSignupPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                     </button>
@@ -652,14 +653,14 @@ export default function AuthModal({ isOpen, onClose }) {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] sm:text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  <label htmlFor="signup-confirmPassword" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                     Confirm Password:
                   </label>
                   <div className="relative">
                     <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       type={showSignupPassword ? 'text' : 'password'}
-                      value={confirmPassword}
+                      id="signup-confirmPassword" autoComplete="new-password" value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="Re-enter password"
                       className="w-full pl-10 pr-3 py-2.5 text-xs sm:text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#002147] text-slate-800 shadow-sm"
@@ -671,11 +672,11 @@ export default function AuthModal({ isOpen, onClose }) {
               {role === 'student' && (
                 <>
                   <div>
-                    <label className="block text-[11px] sm:text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                    <label htmlFor="signup-program" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                       Academic Degree Program:
                     </label>
                     <select
-                      value={program}
+                      id="signup-program" value={program}
                       onChange={(e) => setProgram(e.target.value)}
                       className="w-full text-xs sm:text-sm px-3 py-2.5 border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#002147] shadow-sm font-semibold text-slate-800"
                     >
@@ -687,14 +688,14 @@ export default function AuthModal({ isOpen, onClose }) {
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[11px] sm:text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                      <label htmlFor="signup-company" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                         Host Internship Company (Optional):
                       </label>
                       <div className="relative">
                         <Briefcase className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                         <input
                           type="text"
-                          value={company}
+                          id="signup-company" value={company}
                           onChange={(e) => setCompany(e.target.value)}
                           placeholder="e.g. Systems Limited, Jazz"
                           className="w-full pl-10 pr-3 py-2.5 text-xs sm:text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#002147] shadow-sm font-medium"
@@ -703,13 +704,13 @@ export default function AuthModal({ isOpen, onClose }) {
                     </div>
 
                     <div>
-                      <label className="block text-[11px] sm:text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                      <label htmlFor="signup-semester" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                         Current Semester:
                       </label>
                       <div className="relative">
                         <BookOpen className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                         <select
-                          value={semester}
+                          id="signup-semester" value={semester}
                           onChange={(e) => setSemester(e.target.value)}
                           className="w-full pl-10 pr-3 py-2.5 border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#002147] shadow-sm font-semibold text-slate-800"
                         >
@@ -746,7 +747,7 @@ export default function AuthModal({ isOpen, onClose }) {
 
           {/* ═════════ TAB 3: FORGOT PASSWORD ═════════ */}
           {activeTab === 'forgot' && (
-            <div className="space-y-4 pt-1 animate-fade-in">
+            <div className="space-y-4 pt-1">
               <div className="flex items-center gap-2 mb-1">
                 <button
                   type="button"
@@ -775,14 +776,14 @@ export default function AuthModal({ isOpen, onClose }) {
 
           {/* ═════════ TAB 5: EMAIL VERIFICATION REQUIRED ═════════ */}
           {activeTab === 'verify' && (
-            <div className="space-y-4 pt-1 animate-fade-in">
+            <div className="space-y-4 pt-1">
               <div className="bg-gradient-to-br from-amber-50/90 via-amber-50/50 to-orange-50/40 border-2 border-amber-300 rounded-2xl p-5 text-center space-y-3.5 shadow-sm">
                 <div className="w-14 h-14 rounded-2xl bg-amber-100 border-2 border-amber-400 text-amber-800 mx-auto flex items-center justify-center shadow-md">
                   <MailCheck className="w-7 h-7" aria-hidden="true" />
                 </div>
 
                 <div>
-                  <span className="inline-block text-[10px] font-black uppercase tracking-widest bg-amber-200/90 text-amber-900 px-3 py-1 rounded-full mb-1.5 border border-amber-400/60">
+                  <span className="inline-block text-xs font-black uppercase tracking-widest bg-amber-200/90 text-amber-900 px-3 py-1 rounded-full mb-1.5 border border-amber-400/60">
                     Mandatory Email Verification
                   </span>
                   <h4 className="font-serif font-black text-lg text-[#002147] uppercase tracking-wide">
@@ -801,7 +802,7 @@ export default function AuthModal({ isOpen, onClose }) {
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
                     <span>Follow these steps to access your dashboard:</span>
                   </p>
-                  <ol className="list-decimal list-inside space-y-1.5 text-[11px] sm:text-xs text-slate-600 pl-1 leading-relaxed">
+                  <ol className="list-decimal list-inside space-y-1.5 text-xs text-slate-600 pl-1 leading-relaxed">
                     <li>Open your email inbox (also inspect your <strong>Spam / Junk</strong> folder).</li>
                     <li>Click the link sent from <strong>Firebase / COMSATS CUOnline</strong>.</li>
                     <li>Once verified, click the button below to sign in with your credentials.</li>
@@ -862,7 +863,7 @@ export default function AuthModal({ isOpen, onClose }) {
 
           {/* ═════════ TAB 5: MY ACCOUNT & DANGER ZONE ═════════ */}
           {activeTab === 'account' && currentUser && (
-            <div className="space-y-4 pt-1 animate-fade-in">
+            <div className="space-y-4 pt-1">
               {/* Account Overview Card */}
               <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl flex items-center gap-3.5">
                 <div className="w-12 h-12 rounded-xl overflow-hidden border-2 border-[#c29b38] bg-slate-200 shrink-0">
@@ -875,7 +876,7 @@ export default function AuthModal({ isOpen, onClose }) {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <h4 className="font-bold text-slate-900 text-sm sm:text-base truncate">{currentUser?.name}</h4>
-                    <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#002147] text-[#facc15]">
+                    <span className="text-xs font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#002147] text-[#facc15]">
                       {currentUser?.role}
                     </span>
                   </div>
@@ -912,7 +913,7 @@ export default function AuthModal({ isOpen, onClose }) {
                   <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
                   <div>
                     <h5 className="font-bold text-red-900 text-xs sm:text-sm">Permanent Account Deletion</h5>
-                    <p className="text-[11px] sm:text-xs text-red-700 mt-1 leading-relaxed">
+                    <p className="text-xs text-red-700 mt-1 leading-relaxed">
                       Deleting your account will remove your record from the database and Firebase Authentication. Once deleted, <strong>this email address ({currentUser?.personalEmail || currentUser?.email}) will be freed up</strong> so another account can be created using this exact same email address.
                     </p>
                   </div>

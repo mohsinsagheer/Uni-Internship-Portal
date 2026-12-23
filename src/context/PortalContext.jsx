@@ -1,5 +1,5 @@
 import { campusStudentsOnly } from '../utils/roster';
-import React, { useContext, useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { CAMPUSES, NOTICES } from '../data/initialData';
 import { optimizeImage } from '../utils/image';
 import { signatures, statusFor } from '../../functions/workflow';
@@ -11,16 +11,7 @@ import {
 
 import { PortalContext } from './portal';
 
-export const isOfficialUniversityEmail = (email) => {
-  if (!email || typeof email !== 'string') return false;
-  const lower = email.trim().toLowerCase();
-  return (
-    lower.endsWith('@comsats.edu.pk')
-    || lower.endsWith('@isbstudent.comsats.edu.pk')
-    || lower.endsWith('@isbstudents.comsats.edu.pk')
-    || lower.endsWith('@isbfaculty.comsats.edu.pk')
-  );
-};
+import { isOfficialUniversityEmail } from '../utils/email';
 
 export const buildEmployeeOfficialEmail = (name, fallbackId = '') => {
   const stripped = (name || '')
@@ -147,7 +138,7 @@ export const downloadTemplateFile = async (tpl) => {
 };
 
 export const PortalProvider = ({ children }) => {
-  const [selectedCampus, setSelectedCampus] = useState(() => localStorage.getItem('cui_portal_campus') || 'isb');
+  const [selectedCampus, setSelectedCampus] = useState(() => document.getElementById('campus-select')?.value || localStorage.getItem('cui_portal_campus') || 'isb');
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [supervisors, setSupervisors] = useState([]);
   const [templates, setTemplates] = useState([]);
@@ -866,4 +857,4 @@ export const PortalProvider = ({ children }) => {
   );
 };
 
-export const usePortal = () => useContext(PortalContext);
+export { usePortal } from './portal';

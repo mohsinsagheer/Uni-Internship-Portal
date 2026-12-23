@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Send } from 'lucide-react';
-import { usePortal } from '../../context/PortalContext';
+import { usePortal } from '../../context/portal';
 
 export default function PasswordResetForm({ initialEmail, onBack }) {
   const { requestPasswordReset } = usePortal();

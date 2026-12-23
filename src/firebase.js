@@ -1,12 +1,7 @@
-import { getFunctions, httpsCallable, connectFunctionsEmulator } from 'firebase/functions';
 import { connectAuthEmulator } from 'firebase/auth';
-import { connectFirestoreEmulator } from 'firebase/firestore';
-import { connectStorageEmulator } from 'firebase/storage';
-// Import the functions you need from the SDKs you need
 import { initializeApp } from "firebase/app";
-import { getAnalytics, isSupported } from "firebase/analytics";
 import {
-  getAuth,
+  initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut,
@@ -15,26 +10,6 @@ import {
   updateProfile,
   deleteUser,
 } from "firebase/auth";
-import {
-  getFirestore,
-  doc,
-  setDoc,
-  getDocFromServer,
-  deleteDoc,
-  collection,
-  query,
-  where,
-  updateDoc,
-  onSnapshot,
-} from "firebase/firestore";
-import {
-  getStorage,
-  ref,
-  uploadString,
-  getDownloadURL,
-  deleteObject,
-} from "firebase/storage";
-
 // Your web app's Firebase configuration
 const firebaseConfig = {
   apiKey: "AIzaSyA5Np7wPeAuw-a5DdBJ7QJClwSWmCDW3Tc",
@@ -57,32 +32,19 @@ const app = local
   : initializeApp(config);
 
 // Initialize Firebase Auth & Firestore
-export const auth = getAuth(app);
-export const db = getFirestore(app);
-const storage = getStorage(app);
+export const auth = initializeAuth(app, {
+  persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
+});
+if (local) connectAuthEmulator(auth, 'http://127.0.0.1:9099');
 
-const functions = getFunctions(app);
-if (local) {
-  connectAuthEmulator(auth, 'http://127.0.0.1:9099');
-  connectFirestoreEmulator(db, '127.0.0.1', 8080);
-  connectStorageEmulator(storage, '127.0.0.1', 9199);
-  connectFunctionsEmulator(functions, '127.0.0.1', 5001);
-}
-
-// Initialize Analytics (supported in browser environment)
-export let analytics;
-if (!local && typeof window !== "undefined") {
-  isSupported().then((supported) => {
-    if (supported) {
-      analytics = getAnalytics(app);
-    }
-  }).catch(() => { });
-}
+// Defer Firestore, Storage and Functions until a session needs them.
+const loadData = () => import('./firebaseData');
 
 // Authentication & Verification helper functions
 export const firebaseSignup = async (email, password, displayName, profile) => {
   const staff = profile.role !== 'student';
   if (staff && !testStaffSignup) throw new Error('Staff registration requires test mode.');
+  const { createProfile, portalAction } = await loadData();
   const credential = await createUserWithEmailAndPassword(auth, email, password);
   const { user } = credential;
   try {
@@ -94,7 +56,7 @@ export const firebaseSignup = async (email, password, displayName, profile) => {
         });
         return credential;
       }
-      await setDoc(doc(db, 'users', user.uid), { ...profile, uid: user.uid });
+      await createProfile(user.uid, profile);
     } catch (error) {
       // Only roll back an account created by this call and definitively rejected.
       if (staff || error.code === 'permission-denied') await deleteUser(user);
@@ -146,67 +108,6 @@ export const firebaseResetPassword = async (email) => {
   return { emulated: local };
 };
 
-const invoke = httpsCallable(functions, 'portalAction');
-
-export async function uploadAsset(kind, data) {
-  const key = crypto.randomUUID();
-  const file = ref(storage, `assets/${auth.currentUser.uid}/${kind}/${key}`);
-  await uploadString(file, data, 'data_url');
-  return kind === 'avatar' ? getDownloadURL(file) : key;
-}
-
-export async function portalAction(action, studentUid, fields = {}) {
-  const result = await invoke({ action, studentUid, ...fields });
-  return result.data;
-}
-
-export async function saveProfile(uid, fields) {
-  await updateDoc(doc(db, 'users', uid), { ...fields, updatedAt: new Date().toISOString() });
-}
-
-export async function getUserRoleFromFirestore(uid) {
-  return (await getDocFromServer(doc(db, 'users', uid))).data();
-}
-
-export function subscribeRoster(user, role, onData, onError) {
-  if (user.role === 'supervisor' && role === 'supervisor') {
-    onData([user]);
-    return () => {};
-  }
-  const filters = [where('campusId', '==', user.campusId), where('role', '==', role)];
-  if (user.role === 'supervisor') filters.push(where('assignedSupervisorUid', '==', user.firebaseUid));
-  return onSnapshot(query(collection(db, 'users'), ...filters), snapshot => {
-    onData(snapshot.docs.map(d => ({ ...d.data(), firebaseUid: d.id })));
-  }, onError);
-}
-
-export function subscribeProfile(uid, onData, onError) {
-  return onSnapshot(doc(db, 'users', uid), snapshot => onData(snapshot.data()), onError);
-}
-
-export function subscribeTemplates(campusId, onData, onError) {
-  return onSnapshot(query(collection(db, 'templates'), where('campusId', '==', campusId)),
-    snapshot => onData(snapshot.docs.map(d => ({ ...d.data(), id: d.id }))), onError);
-}
-
-export async function saveTemplateToFirestore(template) {
-  const file = ref(storage, `campuses/${template.campusId}/templates/${template.id}/file`);
-  await uploadString(file, template.fileDataUrl, 'data_url');
-  const fileDataUrl = await getDownloadURL(file);
-  await setDoc(doc(db, 'templates', template.id), { ...template, fileDataUrl });
-}
-
-export async function deleteTemplateFromFirestore(template) {
-  await deleteDoc(doc(db, 'templates', template.id));
-  if (template.fileDataUrl) {
-    try {
-      await deleteObject(ref(storage, `campuses/${template.campusId}/templates/${template.id}/file`));
-    } catch (error) {
-      if (error.code !== 'storage/object-not-found') throw new Error('Template removed. File cleanup needs administrator attention.');
-    }
-  }
-}
-
 export const formatFirebaseError = (error) => {
   if (!error) return 'An error occurred during authentication.';
   const code = error.code || '';
@@ -232,3 +133,32 @@ export const formatFirebaseError = (error) => {
 };
 
 export default app;
+
+export const portalAction = async (...args) => (await loadData()).portalAction(...args);
+export const uploadAsset = async (...args) => (await loadData()).uploadAsset(...args);
+export const saveProfile = async (...args) => (await loadData()).saveProfile(...args);
+export const getUserRoleFromFirestore = async (...args) => (await loadData()).getUserRoleFromFirestore(...args);
+export const saveTemplateToFirestore = async (...args) => (await loadData()).saveTemplateToFirestore(...args);
+export const deleteTemplateFromFirestore = async (...args) => (await loadData()).deleteTemplateFromFirestore(...args);
+
+// An effect may unmount or the user may log out while the chunk loads.
+function lazySubscription(subscribe) {
+  return (...args) => {
+    const onError = args[args.length - 1];
+    let cancelled = false;
+    let unsubscribe;
+    loadData().then(data => {
+      if (!cancelled) unsubscribe = subscribe(data, ...args);
+    }).catch(error => {
+      if (!cancelled) onError(error);
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  };
+}
+
+export const subscribeProfile = lazySubscription((data, ...args) => data.subscribeProfile(...args));
+export const subscribeRoster = lazySubscription((data, ...args) => data.subscribeRoster(...args));
+export const subscribeTemplates = lazySubscription((data, ...args) => data.subscribeTemplates(...args));
