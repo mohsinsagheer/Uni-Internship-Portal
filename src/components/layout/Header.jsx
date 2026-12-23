@@ -80,7 +80,7 @@ export default memo(function Header({ onOpenAuth }) {
                 </span>
               </div>
               {/* h1 is the page's primary landmark — one per page */}
-              <h1 className="font-serif font-black tracking-wide text-white uppercase leading-tight truncate text-base sm:text-xl md:text-2xl lg:text-[26px]">
+              <h1 className="font-serif font-black tracking-wide text-white uppercase leading-tight text-base sm:text-xl md:text-2xl lg:text-[26px]">
                 COMSATS University Islamabad
               </h1>
               <p className="text-[#facc15] font-semibold tracking-wide sm:tracking-wider uppercase text-[9px] min-[380px]:text-[10px] sm:text-xs md:text-sm mt-1 leading-tight">
@@ -96,7 +96,7 @@ export default memo(function Header({ onOpenAuth }) {
             {/* Executive Profile Card */}
             {currentUser ? (
               <div className="flex items-center gap-3 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/25 shadow-lg transition-colors min-w-0 px-2.5 py-1.5 sm:px-3.5 sm:py-2">
-                <div className="flex items-center gap-3">
+                <div className="flex items-center min-w-0 gap-3">
                   <div className="relative shrink-0">
                     <div className={`rounded-xl overflow-hidden border-2 border-[#c29b38] shadow-md ${scrolled ? 'w-8 h-8' : 'w-10 h-10 sm:w-11 sm:h-11'}`}>
                       <img

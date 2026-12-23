@@ -315,7 +315,7 @@ export default function AuthModal({ isOpen, onClose }) {
       aria-modal="true"
       aria-label="CUOnline authentication"
     >
-      <div className="bg-white rounded-2xl sm:rounded-[28px] shadow-[0_25px_60px_-15px_rgba(0,25,60,0.55)] border border-slate-200/80 w-full max-w-2xl max-h-[94dvh] overflow-y-auto my-auto">
+      <div className="bg-white rounded-2xl sm:rounded-[28px] shadow-[0_25px_60px_-15px_rgba(0,25,60,0.55)] border border-slate-200/80 w-full max-w-2xl max-h-full overflow-y-auto my-auto">
 
         {/* ── Top University Branding Header ── */}
         <div className="bg-gradient-to-r from-[#00132a] via-[#002147] to-[#082e5b] text-white px-4 sm:px-7 py-4 sm:py-5 border-b-2 border-[#c29b38]">
@@ -353,7 +353,7 @@ export default function AuthModal({ isOpen, onClose }) {
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
             ) : (
-              <span className="text-[10px] font-black text-[#facc15] bg-[#001736] border border-[#c29b38]/60 px-3 py-1.5 rounded-xl uppercase tracking-wider shrink-0">
+              <span className="hidden min-[480px]:inline-block text-[10px] font-black text-[#facc15] bg-[#001736] border border-[#c29b38]/60 px-3 py-1.5 rounded-xl uppercase tracking-wider shrink-0">
                 Sign In Required
               </span>
             )}
@@ -362,7 +362,7 @@ export default function AuthModal({ isOpen, onClose }) {
 
         {/* ── Executive Tab Pill Bar ── */}
         <div className="p-3 sm:p-5 pb-0">
-          <div className="p-1 bg-slate-100/90 rounded-xl sm:rounded-2xl flex gap-1 border border-slate-200 shadow-inner">
+          <div className="p-1 bg-slate-100/90 rounded-xl sm:rounded-2xl flex flex-wrap gap-1 border border-slate-200 shadow-inner">
             {currentUser && (
               <button
                 onClick={() => switchTab('account')}

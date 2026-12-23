@@ -16,8 +16,7 @@
     scroll-behavior: smooth;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
-    overflow-x: hidden;
-    min-width: 320px;
+    overflow-wrap: anywhere;
     overscroll-behavior-x: none;
   }
 
@@ -140,7 +139,7 @@ a {
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.36s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fadeIn 0.36s cubic-bezier(0.16, 1, 0.3, 1) backwards;
   /* No will-change: animation runs once, promoting to GPU layer wastes memory */
 }
 
@@ -170,9 +169,6 @@ a {
   animation: noticeGlow 4s ease-in-out infinite;
 }
 
-.portal-main {
-  isolation: isolate;
-}
 
 @media (prefers-reduced-motion: reduce) {
   html {
@@ -269,4 +265,18 @@ a {
 .docx-preview-sheet b {
   font-weight: 700;
   color: #0f172a;
+}
+
+@media (max-height: 520px) {
+  header.sticky {
+    position: relative;
+  }
+}
+
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"]),
+  select,
+  textarea {
+    font-size: 1rem;
+  }
 }

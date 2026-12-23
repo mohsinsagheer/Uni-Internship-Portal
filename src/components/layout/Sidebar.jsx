@@ -54,7 +54,7 @@ export default memo(function Sidebar({ activeTab, setActiveTab }) {
 
   return (
     <aside
-      className="w-full lg:w-80 shrink-0 lg:sticky lg:top-28 lg:max-h-[calc(100vh-8rem)] lg:overflow-y-auto space-y-2 sm:space-y-4"
+      className="w-full xl:w-80 shrink-0 xl:sticky xl:top-32 xl:max-h-[calc(100dvh-9rem)] xl:overflow-y-auto space-y-2 sm:space-y-4"
       aria-label="Portal navigation"
     >
       {/* PORTAL NAVIGATION CARD */}
@@ -68,13 +68,13 @@ export default memo(function Sidebar({ activeTab, setActiveTab }) {
           <p className="hidden sm:block text-xs text-slate-300 mt-0.5 tracking-wide">COMSATS Official Dossier Management</p>
         </div>
 
-        <nav className="max-w-full overflow-x-auto lg:overflow-x-visible" aria-label="Dashboard sections">
-          <ul className="flex lg:block gap-2 lg:space-y-1.5 p-2 sm:p-3 list-none m-0 w-max lg:w-auto">
+        <nav className="max-w-full overflow-x-auto xl:overflow-x-visible" aria-label="Dashboard sections">
+          <ul className="flex xl:block gap-2 xl:space-y-1.5 p-2 sm:p-3 list-none m-0 w-max xl:w-auto">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
               return (
-                <li key={item.id} className="w-[190px] sm:w-[220px] lg:w-auto shrink-0">
+                <li key={item.id} className="w-[190px] sm:w-[220px] xl:w-auto shrink-0">
                   <button
                     onClick={() => setActiveTab(item.id)}
                     aria-current={isActive ? 'page' : undefined}

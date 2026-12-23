@@ -170,7 +170,7 @@ export default function InchargeDashboard({ activeTab = 'dashboard', setActiveTa
 
     return (
       <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4">
-        <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-red-200 overflow-hidden">
+        <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-red-200 max-h-full overflow-y-auto">
           <div className="bg-red-50 border-b border-red-200 px-5 py-4 flex items-center gap-3">
             <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center text-red-600">
               <AlertCircle className="w-5 h-5" />
@@ -633,7 +633,7 @@ export default function InchargeDashboard({ activeTab = 'dashboard', setActiveTa
 
         {pendingSupervisorChange && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in">
-            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-amber-200 space-y-4">
+            <div className="bg-white rounded-2xl max-w-md max-h-full overflow-y-auto w-full p-4 sm:p-6 shadow-2xl border border-amber-200 space-y-4">
               <div className="flex items-start gap-3">
                 <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
                   <AlertCircle className="w-5 h-5" />
@@ -679,7 +679,7 @@ export default function InchargeDashboard({ activeTab = 'dashboard', setActiveTa
 
         {studentToDelete && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in">
-            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-red-100 space-y-4">
+            <div className="bg-white rounded-2xl max-w-md max-h-full overflow-y-auto w-full p-4 sm:p-6 shadow-2xl border border-red-100 space-y-4">
               <div className="flex items-start gap-3">
                 <div className="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
                   <Trash2 className="w-5 h-5" />

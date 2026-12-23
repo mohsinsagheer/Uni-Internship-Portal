@@ -1233,7 +1233,7 @@ export default function StudentDashboard({
               e.preventDefault();
               handleSaveAcademicProfile();
             }}
-            className="w-full max-w-lg space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"
+            className="w-full max-w-lg max-h-full overflow-y-auto space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"
             role="dialog"
             aria-modal="true"
             aria-labelledby="academic-profile-dialog-title"

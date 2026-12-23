@@ -40,7 +40,7 @@ const Toast = memo(function Toast({ toastMessage }) {
   if (!toastMessage) return null;
   return (
     <div
-      className="fixed top-4 right-4 z-[80] animate-fade-in"
+      className="fixed top-4 right-4 max-w-[calc(100%-2rem)] z-[80] animate-fade-in"
       role="status"
       aria-live="polite"
       aria-atomic="true"
@@ -153,8 +153,8 @@ export default function App() {
       <NewsTicker />
 
       {/* Main Workspace */}
-      <main className="portal-main flex-1 w-full min-w-0 px-2.5 min-[420px]:px-3 sm:px-5 md:px-6 lg:px-8 xl:px-10 py-3 sm:py-6">
-        <div className="flex flex-col lg:flex-row gap-6 items-start">
+      <main className="portal-main mx-auto max-w-screen-2xl flex-1 w-full min-w-0 px-2.5 min-[420px]:px-3 sm:px-5 md:px-6 lg:px-8 xl:px-10 py-3 sm:py-6">
+        <div className="flex flex-col xl:flex-row gap-6 items-start">
           {/* Left Column: CUOnline User ID & Sidebar Nav (Sticky) */}
           <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
 
